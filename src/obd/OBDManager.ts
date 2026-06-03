@@ -209,7 +209,7 @@ export class OBDManager {
   private active = false;
   private polling = false;
   private lowPidIndex = 0;
-  private tickCount = 0;
+  private lastKeepaliveT = 0;
   private reconnectAttempt = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private notifySubscription: { remove: () => void } | null = null;
@@ -237,7 +237,7 @@ export class OBDManager {
     this.active = true;
     this.vehicle = vehicle;
     this.reconnectAttempt = 0;
-    this.tickCount = 0;
+    this.lastKeepaliveT = 0;
     this.logBuf = [];
     this.log('start()');
     await this.connect();
@@ -710,8 +710,11 @@ export class OBDManager {
         }
       }
 
-      this.tickCount++;
-      if (this.tickCount % 20 === 0) {
+      // ATI keepalive every 5 s (wall-clock). Tick counting was wrong: when PIDs
+      // time out at 1000 ms each, 4 PIDs × 20 ticks = 80+ s between keepalives.
+      const now = Date.now();
+      if (now - this.lastKeepaliveT >= 5000) {
+        this.lastKeepaliveT = now;
         try {
           await this.send('ATI', 1500);
         } catch {

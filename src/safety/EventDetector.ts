@@ -336,11 +336,18 @@ export class EventDetector {
         }
       }
     } else if (this.openOverspeed) {
-      const durationMs = this.openOverspeed.lastOverT - this.openOverspeed.startedAt;
-      if (durationMs >= this.cfg.minOverspeedDurationS * 1000) {
-        this.closeEvent(this.openOverspeed, this.openOverspeed.lastOverT);
+      // Use the same merge-window logic as directional events so a brief dip
+      // below the limit (e.g. 133→129→133 km/h) counts as ONE overspeed event
+      // rather than creating two separate penalty entries.
+      const gapMs = t - this.openOverspeed.lastOverT;
+      if (gapMs > this.cfg.maxEventGapS * 1000) {
+        const durationMs = this.openOverspeed.lastOverT - this.openOverspeed.startedAt;
+        if (durationMs >= this.cfg.minOverspeedDurationS * 1000) {
+          this.closeEvent(this.openOverspeed, this.openOverspeed.lastOverT);
+        }
+        this.openOverspeed = null;
       }
-      this.openOverspeed = null;
+      // else: within merge window — keep the event open and wait for resumption.
     }
   }
 
