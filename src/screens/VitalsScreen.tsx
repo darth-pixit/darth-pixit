@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   View,
   Text,
@@ -349,9 +349,66 @@ function buildSections(d: OBDData): VitalSection[] {
 }
 
 export function VitalsScreen({ visible, onClose }: VitalsScreenProps) {
-  const data = useOBDStore();
-  const sections = buildSections(data);
-  const isLive = data.state === 'ready';
+  // Selective subscriptions so this component only re-renders when OBD fields
+  // it actually displays change, not on every high-frequency throttle/RPM tick.
+  const state         = useOBDStore((s) => s.state);
+  const rpm           = useOBDStore((s) => s.rpm);
+  const speedKmH      = useOBDStore((s) => s.speedKmH);
+  const engineLoadPct = useOBDStore((s) => s.engineLoadPct);
+  const coolantC      = useOBDStore((s) => s.coolantC);
+  const mafGPerS      = useOBDStore((s) => s.mafGPerS);
+  const mapKPa        = useOBDStore((s) => s.mapKPa);
+  const iatC          = useOBDStore((s) => s.iatC);
+  const fuelRateLPerH = useOBDStore((s) => s.fuelRateLPerH);
+  const fuelCalcMethod = useOBDStore((s) => s.fuelCalcMethod);
+  const seatbeltStatus = useOBDStore((s) => s.seatbeltStatus);
+  const tpmsFLKpa     = useOBDStore((s) => s.tpmsFLKpa);
+  const tpmsFRKpa     = useOBDStore((s) => s.tpmsFRKpa);
+  const tpmsRLKpa     = useOBDStore((s) => s.tpmsRLKpa);
+  const tpmsRRKpa     = useOBDStore((s) => s.tpmsRRKpa);
+  const milOn         = useOBDStore((s) => s.milOn);
+  const dtcCount      = useOBDStore((s) => s.dtcCount);
+  const fuelLevelPct  = useOBDStore((s) => s.fuelLevelPct);
+  const oilTempC      = useOBDStore((s) => s.oilTempC);
+  const batteryVolts  = useOBDStore((s) => s.batteryVolts);
+  const throttlePosPct = useOBDStore((s) => s.throttlePosPct);
+  const fuelPressureKPa = useOBDStore((s) => s.fuelPressureKPa);
+  const ambientTempC  = useOBDStore((s) => s.ambientTempC);
+  const absoluteLoadPct = useOBDStore((s) => s.absoluteLoadPct);
+  const shortFuelTrim1Pct = useOBDStore((s) => s.shortFuelTrim1Pct);
+  const longFuelTrim1Pct  = useOBDStore((s) => s.longFuelTrim1Pct);
+  const timingAdvanceDeg  = useOBDStore((s) => s.timingAdvanceDeg);
+  const baroPressureKPa   = useOBDStore((s) => s.baroPressureKPa);
+  const engineRunTimeSec  = useOBDStore((s) => s.engineRunTimeSec);
+  const distanceMilOnKm   = useOBDStore((s) => s.distanceMilOnKm);
+  const distanceSinceClearedKm = useOBDStore((s) => s.distanceSinceClearedKm);
+  const timeMilOnMin      = useOBDStore((s) => s.timeMilOnMin);
+  const timeSinceClearedMin = useOBDStore((s) => s.timeSinceClearedMin);
+
+  const data: OBDData = useMemo(() => ({
+    state, rpm, speedKmH, mafGPerS, mapKPa, iatC, engineLoadPct, coolantC,
+    fuelRateLPerH, fuelCalcMethod, seatbeltStatus,
+    tpmsFLKpa, tpmsFRKpa, tpmsRLKpa, tpmsRRKpa,
+    milOn, dtcCount, fuelLevelPct, oilTempC, batteryVolts,
+    throttlePosPct, fuelPressureKPa, ambientTempC, absoluteLoadPct,
+    shortFuelTrim1Pct, longFuelTrim1Pct, timingAdvanceDeg, baroPressureKPa,
+    engineRunTimeSec, distanceMilOnKm, distanceSinceClearedKm,
+    timeMilOnMin, timeSinceClearedMin,
+    // Fields not displayed in vitals — kept for type compatibility.
+    adapterName: null, errorMsg: null, debugLog: [],
+  } as OBDData), [
+    state, rpm, speedKmH, mafGPerS, mapKPa, iatC, engineLoadPct, coolantC,
+    fuelRateLPerH, fuelCalcMethod, seatbeltStatus,
+    tpmsFLKpa, tpmsFRKpa, tpmsRLKpa, tpmsRRKpa,
+    milOn, dtcCount, fuelLevelPct, oilTempC, batteryVolts,
+    throttlePosPct, fuelPressureKPa, ambientTempC, absoluteLoadPct,
+    shortFuelTrim1Pct, longFuelTrim1Pct, timingAdvanceDeg, baroPressureKPa,
+    engineRunTimeSec, distanceMilOnKm, distanceSinceClearedKm,
+    timeMilOnMin, timeSinceClearedMin,
+  ]);
+
+  const sections = useMemo(() => buildSections(data), [data]);
+  const isLive = state === 'ready';
 
   return (
     <Modal
