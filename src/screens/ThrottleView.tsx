@@ -53,9 +53,9 @@ function lerpHex(a: string, b: string, t: number): string {
   const bb = parseInt(b.slice(5, 7), 16);
   const r = Math.round(ar + (br - ar) * t);
   const g = Math.round(ag + (bg - ag) * t);
-  const c = Math.round(ab + (bb - ab) * t);
+  const blue = Math.round(ab + (bb - ab) * t);
   const hex = (n: number) => n.toString(16).padStart(2, '0');
-  return `#${hex(r)}${hex(g)}${hex(c)}`;
+  return `#${hex(r)}${hex(g)}${hex(blue)}`;
 }
 
 const BG_STRIP_COLORS: string[] = Array.from({ length: GRADIENT_STRIPS }, (_, i) => {
@@ -123,9 +123,12 @@ const DEFAULT_VEHICLE: VehicleCfg = {
 // ─── Trip detection helpers ───────────────────────────────────────────────────
 
 function fmtElapsed(sec: number): string {
-  const m = Math.floor(sec / 60);
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
   const s = sec % 60;
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  const mm = String(m).padStart(2, '0');
+  const ss = String(s).padStart(2, '0');
+  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
 }
 
 function fmtDuration(sec: number): string {
@@ -315,25 +318,27 @@ export function ThrottleView() {
     return null;
   }, [hasLiveData, isDemoMode, demoThrottle, fuelRateLPerH, speedKmH]);
 
-  // Reset accumulators when session ends or demo mode toggles.
-  useEffect(() => {
-    if (!hasLiveData) {
-      tripFuelRef.current = 0;
-      tripDistRef.current = 0;
-      binFuelRef.current = Array(BIN_COUNT).fill(0);
-      binDistRef.current = Array(BIN_COUNT).fill(0);
-      setTripAvgKmL(null);
-      setBinAvgs(Array(BIN_COUNT).fill(null));
-    }
-  }, [hasLiveData]);
-
-  useEffect(() => {
+  function clearAccumulators() {
     tripFuelRef.current = 0;
     tripDistRef.current = 0;
     binFuelRef.current = Array(BIN_COUNT).fill(0);
     binDistRef.current = Array(BIN_COUNT).fill(0);
     setTripAvgKmL(null);
     setBinAvgs(Array(BIN_COUNT).fill(null));
+  }
+
+  // Reset accumulators only on terminal OBD states (idle/error), not transient
+  // ones (reconnecting/connecting/scanning). A brief BLE dropout that triggers
+  // a reconnect should not wipe the in-progress trip average.
+  useEffect(() => {
+    if (!isDemoMode && (state === 'idle' || state === 'error')) {
+      clearAccumulators();
+    }
+  }, [isDemoMode, state]);
+
+  // Always reset when demo mode boundary is crossed — it's a new session.
+  useEffect(() => {
+    clearAccumulators();
   }, [isDemoMode]);
 
   // Accumulate fuel & distance every 500ms — trip average + per-bin averages.
@@ -431,7 +436,7 @@ export function ThrottleView() {
 
   function idleNudge(): string {
     if (state === 'error') return 'OBD connection failed. Tap Retry or try Demo mode.';
-    if (state === 'idle') return 'OBD adapter disconnected. Tap Reconnect or try Demo mode.';
+    if (state === 'idle') return 'No OBD adapter connected. Tap Connect or try Demo mode.';
     return 'Tap "Try Demo" to preview while the adapter connects.';
   }
 
@@ -607,11 +612,13 @@ export function ThrottleView() {
         <View style={styles.actions}>
           {obdActive ? (
             <TouchableOpacity style={[styles.btn, styles.btnDanger]} onPress={() => stop()}>
-              <Text style={styles.btnText}>Disconnect OBD</Text>
+              <Text style={styles.btnText}>
+                {state === 'ready' || state === 'reconnecting' ? 'Disconnect OBD' : 'Cancel'}
+              </Text>
             </TouchableOpacity>
           ) : (
             <TouchableOpacity style={[styles.btn, styles.btnPrimary]} onPress={() => start(DEFAULT_VEHICLE)}>
-              <Text style={styles.btnText}>{state === 'error' ? 'Retry' : 'Reconnect'}</Text>
+              <Text style={styles.btnText}>{state === 'error' ? 'Retry' : 'Connect OBD'}</Text>
             </TouchableOpacity>
           )}
           <TouchableOpacity

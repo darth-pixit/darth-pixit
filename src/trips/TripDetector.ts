@@ -128,6 +128,14 @@ export class TripDetector {
     }
 
     const total = ecoTicks + modTicks + pushTicks;
+    // Compute percentages ensuring they sum to exactly 100 by assigning the
+    // rounding remainder to the largest bucket.
+    let ecoPct = 0, modPct = 0, pushPct = 0;
+    if (total > 0) {
+      ecoPct  = Math.round((ecoTicks  / total) * 100);
+      modPct  = Math.round((modTicks  / total) * 100);
+      pushPct = 100 - ecoPct - modPct;
+    }
     return {
       id: String(this.tripStart),
       startTime: this.tripStart,
@@ -137,9 +145,9 @@ export class TripDetector {
       avgSpeedKmH: Math.round(totalSpeed / s.length),
       distanceKm: Math.round(distKm * 10) / 10,
       totalFuelL: Math.round(fuelL * 100) / 100,
-      ecoTimePct: total ? Math.round((ecoTicks / total) * 100) : 0,
-      modTimePct: total ? Math.round((modTicks / total) * 100) : 0,
-      pushTimePct: total ? Math.round((pushTicks / total) * 100) : 0,
+      ecoTimePct: ecoPct,
+      modTimePct: modPct,
+      pushTimePct: pushPct,
     };
   }
 }
