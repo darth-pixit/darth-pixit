@@ -10,21 +10,30 @@ import {
 } from 'react-native';
 import { useOBDStore } from './OBDStore';
 
+const STATIC_CONFIGS: Record<string, { color: string; label: string; showSpinner: boolean }> = {
+  scanning:     { color: '#F5A623', label: 'Scanning for adapter…', showSpinner: true  },
+  connecting:   { color: '#F5A623', label: 'Connecting…',           showSpinner: true  },
+  ready:        { color: '#7ED321', label: 'OBD',                   showSpinner: false },
+  reconnecting: { color: '#F5A623', label: 'Reconnecting…',         showSpinner: true  },
+  error:        { color: '#D0021B', label: 'OBD error',             showSpinner: false },
+};
+
 export function OBDStatusBanner() {
   const { state, adapterName, fuelCalcMethod, errorMsg, debugLog } = useOBDStore();
   const [showLog, setShowLog] = useState(false);
 
   if (state === 'idle') return null;
 
-  const configs = {
-    scanning:     { color: '#F5A623', label: 'Scanning for adapter…', showSpinner: true  },
-    connecting:   { color: '#F5A623', label: 'Connecting…',           showSpinner: true  },
-    ready:        { color: '#7ED321', label: adapterName ?? 'OBD',    showSpinner: false },
-    reconnecting: { color: '#F5A623', label: 'Reconnecting…',         showSpinner: true  },
-    error:        { color: '#D0021B', label: errorMsg ?? 'OBD error', showSpinner: false },
+  // Static parts live outside the component (see STATIC_CONFIGS below).
+  // Dynamic labels (adapterName, errorMsg) are substituted here.
+  const base = STATIC_CONFIGS[state] ?? STATIC_CONFIGS.error;
+  const cfg = {
+    ...base,
+    label:
+      state === 'ready'  ? (adapterName ?? 'OBD') :
+      state === 'error'  ? (errorMsg ?? 'OBD error') :
+      base.label,
   };
-
-  const cfg = configs[state] ?? configs.error;
   const canShowLog = debugLog.length > 0;
 
   return (
