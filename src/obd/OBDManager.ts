@@ -208,6 +208,7 @@ export class OBDManager {
   private responseResolve: ((s: string) => void) | null = null;
   private active = false;
   private polling = false;
+  private pollEpoch = 0;
   private lowPidIndex = 0;
   private tickCount = 0;
   private reconnectAttempt = 0;
@@ -225,8 +226,10 @@ export class OBDManager {
     console.log('[OBD]', line);
     this.logBuf.push(line);
     if (this.logBuf.length > 80) this.logBuf.splice(0, this.logBuf.length - 80);
-    this.data = { ...this.data, debugLog: [...this.logBuf] };
-    this.onUpdate?.(this.data);
+    // Do NOT call onUpdate here. Every log call during polling would fire
+    // TripDetector.feed(), creating thousands of useless samples per minute.
+    // emit() and emitCurrent() both copy logBuf, so log lines propagate on
+    // the next real data update (at most one PID interval away).
   }
 
   setUpdateHandler(fn: (data: OBDData) => void) {
@@ -245,6 +248,7 @@ export class OBDManager {
 
   async stop() {
     this.active = false;
+    this.pollEpoch++;
     this.log('stop()');
     this.polling = false;
     this.responseResolve = null;
@@ -432,6 +436,10 @@ export class OBDManager {
         `(${picked.writeWithResponse ? 'withResp' : 'noResp'}) notify=${picked.notifyUuid}`
     );
 
+    // Clear any stale resolver/buffer from the previous session so a late
+    // notification from the old connection cannot resolve the new session's send().
+    this.responseResolve = null;
+    this.rxBuffer = '';
     this.notifySubscription?.remove();
     this.notifySubscription = this.device.monitorCharacteristicForService(
       picked.serviceUuid,
@@ -503,8 +511,9 @@ export class OBDManager {
 
     this.reconnectAttempt = 0;
     this.polling = true;
+    const epoch = ++this.pollEpoch;
     this.emit({ state: 'ready', errorMsg: null });
-    this.pollLoop();
+    this.pollLoop(epoch);
   }
 
   /**
@@ -683,8 +692,12 @@ export class OBDManager {
     }
   }
 
-  private async pollLoop() {
-    while (this.polling) {
+  // epoch guards against a ghost loop continuing after a reconnect.
+  // scheduleReconnect() and stop() both increment pollEpoch; any loop whose
+  // captured epoch no longer matches exits at the while check or at the
+  // scheduleReconnect call-sites below.
+  private async pollLoop(epoch: number) {
+    while (this.polling && this.pollEpoch === epoch) {
       try {
         // Emit after every high-priority PID so the UI updates as each value
         // arrives rather than waiting for a full round of 4 PIDs to complete.
@@ -703,7 +716,7 @@ export class OBDManager {
         // A BLE-level error (device disconnected, etc.) should trigger reconnect
         // immediately rather than waiting for the ATI keepalive checkpoint.
         // Plain PID timeouts are safe to skip.
-        if (this.polling && !e?.message?.includes('timeout')) {
+        if (this.polling && this.pollEpoch === epoch && !e?.message?.includes('timeout')) {
           this.log(`poll: BLE error, reconnecting — ${e.message}`);
           this.scheduleReconnect();
           return;
@@ -715,7 +728,7 @@ export class OBDManager {
         try {
           await this.send('ATI', 1500);
         } catch {
-          if (this.polling) {
+          if (this.polling && this.pollEpoch === epoch) {
             this.scheduleReconnect();
             return;
           }
@@ -836,6 +849,7 @@ export class OBDManager {
 
   private scheduleReconnect() {
     if (!this.active) return;
+    this.pollEpoch++;
     this.polling = false;
     this.reconnectAttempt++;
     if (this.reconnectAttempt > 8) {
@@ -857,8 +871,10 @@ export class OBDManager {
 
   private emitCurrent() {
     // Spread to a new object so Zustand's Object.is guard always sees a fresh
-    // reference and triggers re-renders, regardless of whether log() ran first.
-    this.data = { ...this.data };
+    // reference and triggers re-renders. Also refreshes debugLog here because
+    // log() no longer calls onUpdate — this is the only other path that
+    // propagates the log buffer to subscribers.
+    this.data = { ...this.data, debugLog: [...this.logBuf] };
     this.onUpdate?.(this.data);
   }
 }
