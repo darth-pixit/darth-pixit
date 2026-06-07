@@ -225,8 +225,9 @@ export class OBDManager {
     console.log('[OBD]', line);
     this.logBuf.push(line);
     if (this.logBuf.length > 80) this.logBuf.splice(0, this.logBuf.length - 80);
-    this.data = { ...this.data, debugLog: [...this.logBuf] };
-    this.onUpdate?.(this.data);
+    // Don't emit here — log() is called ~12× per second during polling and each
+    // call was triggering a full Zustand update + React re-render. The log is
+    // included in the next emit() / emitCurrent() call instead.
   }
 
   setUpdateHandler(fn: (data: OBDData) => void) {
@@ -500,6 +501,11 @@ export class OBDManager {
     // stop() may have been called while probeExtendedPIDs() was timing out.
     // If so, bail — don't override the idle state or start a ghost poll loop.
     if (!this.device) return;
+    // A BLE disconnect during probeExtendedPIDs triggers onDisconnected →
+    // scheduleReconnect (sets polling=false, arms a timer). If that happened,
+    // don't reset the reconnect state or start a ghost pollLoop that would run
+    // against a dead device and exhaust reconnect attempts prematurely.
+    if (this.reconnectTimer !== null || !this.active) return;
 
     this.reconnectAttempt = 0;
     this.polling = true;

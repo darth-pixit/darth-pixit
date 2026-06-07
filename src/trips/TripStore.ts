@@ -22,7 +22,14 @@ export const useTripStore = create<TripState>((set, get) => ({
     try {
       const raw = await AsyncStorage.getItem(STORAGE_KEY);
       if (raw) set({ trips: JSON.parse(raw) });
-    } catch {}
+    } catch (e) {
+      // JSON.parse failure means the stored data is corrupted. Wipe it so the
+      // error doesn't repeat on every launch — the user loses history but the
+      // app recovers cleanly. A silent swallow here would silently break trip
+      // history forever with no way for the user to recover.
+      console.warn('[TripStore] corrupted trip data, resetting storage', e);
+      try { await AsyncStorage.removeItem(STORAGE_KEY); } catch {}
+    }
   },
 }));
 
