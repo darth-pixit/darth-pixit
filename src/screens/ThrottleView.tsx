@@ -390,8 +390,6 @@ export function ThrottleView() {
     return 0;
   }, [isDemoMode, demoThrottle, engineLoadPct, rpm]);
 
-  const zone = getZone(throttle);
-
   // Low-pass filter to kill high-frequency jitter from OBD polling.
   const [smoothedThrottle, setSmoothedThrottle] = useState(0);
   const throttleRef = useRef(throttle);
@@ -402,6 +400,9 @@ export function ThrottleView() {
     }, 60);
     return () => clearInterval(id);
   }, []);
+
+  // Zone derived from smoothed throttle so label and gauge position agree.
+  const zone = getZone(smoothedThrottle);
 
   const anim = useRef(new Animated.Value(0)).current;
   useEffect(() => {
@@ -732,7 +733,7 @@ const styles = StyleSheet.create({
   fill: {
     position: 'absolute',
     top: 0,
-    right: 0,
+    left: 0,
     height: TRACK_H,
     opacity: 0.42,
   },
