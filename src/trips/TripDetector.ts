@@ -108,7 +108,7 @@ export class TripDetector {
     if (s.length < 5) return null;
 
     const endTime = s[s.length - 1].ts;
-    let maxSpeed = 0, totalSpeed = 0, distKm = 0, fuelL = 0;
+    let maxSpeed = 0, distKm = 0, fuelL = 0;
     let ecoTicks = 0, modTicks = 0, pushTicks = 0;
 
     for (let i = 0; i < s.length; i++) {
@@ -116,7 +116,6 @@ export class TripDetector {
       const { speed, fuelRateLPerH, engineLoadPct } = s[i];
 
       maxSpeed = Math.max(maxSpeed, speed);
-      totalSpeed += speed;
       distKm += speed * (dtSec / 3600);
 
       if (fuelRateLPerH !== null) fuelL += fuelRateLPerH * (dtSec / 3600);
@@ -134,7 +133,7 @@ export class TripDetector {
       endTime,
       durationSec: (endTime - this.tripStart) / 1000,
       maxSpeedKmH: Math.round(maxSpeed),
-      avgSpeedKmH: Math.round(totalSpeed / s.length),
+      avgSpeedKmH: Math.round(distKm / ((endTime - this.tripStart) / 3_600_000)),
       distanceKm: Math.round(distKm * 10) / 10,
       totalFuelL: Math.round(fuelL * 100) / 100,
       ecoTimePct: total ? Math.round((ecoTicks / total) * 100) : 0,

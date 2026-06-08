@@ -208,6 +208,7 @@ export class OBDManager {
   private responseResolve: ((s: string) => void) | null = null;
   private active = false;
   private polling = false;
+  private sendGen = 0; // incremented per send(); notify callback ignores responses from prior commands
   private lowPidIndex = 0;
   private tickCount = 0;
   private reconnectAttempt = 0;
@@ -224,7 +225,7 @@ export class OBDManager {
     const line = `[${ts}] ${msg}`;
     console.log('[OBD]', line);
     this.logBuf.push(line);
-    if (this.logBuf.length > 80) this.logBuf.splice(0, this.logBuf.length - 80);
+    if (this.logBuf.length > 80) this.logBuf = this.logBuf.slice(-80);
     this.data = { ...this.data, debugLog: [...this.logBuf] };
     this.onUpdate?.(this.data);
   }
@@ -449,8 +450,7 @@ export class OBDManager {
         if (this.rxBuffer.includes('>')) {
           const response = this.rxBuffer.replace(/>/g, '').trim();
           this.rxBuffer = '';
-          this.responseResolve?.(response);
-          this.responseResolve = null;
+          this.responseResolve?.(response); // resolver owns its own cleanup (generation-checked)
         }
       }
     );
@@ -627,6 +627,7 @@ export class OBDManager {
     if (!this.device || !this.writeCharId || !this.serviceUuid) throw new Error('Not connected');
 
     this.rxBuffer = '';
+    const gen = ++this.sendGen; // capture generation; stale BLE responses from prior commands are ignored
     const bytes = Buffer.from(cmd + '\r').toString('base64');
     this.log(`> ${cmd}`);
 
@@ -643,6 +644,8 @@ export class OBDManager {
       outerReject(new Error('timeout'));
     }, timeoutMs);
     this.responseResolve = (resp) => {
+      if (this.sendGen !== gen) return; // late response from a timed-out command — discard
+      this.responseResolve = null;
       clearTimeout(t);
       this.log(`< ${resp.replace(/\s+/g, ' ').slice(0, 140)}`);
       outerResolve(resp);
@@ -900,11 +903,9 @@ function parseHexResponse(raw: string, headerLen = 2): number[] | null {
     if (m) parts = m;
   }
   if (parts.length <= headerLen) return null;
-  try {
-    return parts.slice(headerLen).map((h) => parseInt(h, 16));
-  } catch {
-    return null;
-  }
+  const parsed = parts.slice(headerLen).map((h) => parseInt(h, 16));
+  if (parsed.some((n) => !Number.isFinite(n))) return null; // parseInt never throws but returns NaN for garbage
+  return parsed;
 }
 
 function sleep(ms: number) {
