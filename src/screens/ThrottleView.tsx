@@ -123,9 +123,12 @@ const DEFAULT_VEHICLE: VehicleCfg = {
 // ─── Trip detection helpers ───────────────────────────────────────────────────
 
 function fmtElapsed(sec: number): string {
-  const m = Math.floor(sec / 60);
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
   const s = sec % 60;
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  const mm = String(m).padStart(2, '0');
+  const ss = String(s).padStart(2, '0');
+  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
 }
 
 function fmtDuration(sec: number): string {
@@ -302,15 +305,17 @@ export function ThrottleView() {
   const hasLiveData = isDemoMode || state === 'ready';
 
   // Live instantaneous km/L derived directly from store values.
+  // Clamped to 99.9 km/L — a noisy MAF reading can produce near-infinite
+  // values momentarily, and there is no production car that exceeds ~50 km/L.
   const liveKmL = useMemo(() => {
     if (!hasLiveData) return null;
     if (isDemoMode) {
       const fr = 0.8 + demoThrottle * 9;
       const sp = 20 + demoThrottle * 60;
-      return fr > 0.1 && sp > 0.5 ? sp / fr : null;
+      return fr > 0.1 && sp > 0.5 ? Math.min(sp / fr, 99.9) : null;
     }
     if (fuelRateLPerH != null && speedKmH != null && fuelRateLPerH > 0.1 && speedKmH > 0.5) {
-      return speedKmH / fuelRateLPerH;
+      return Math.min(speedKmH / fuelRateLPerH, 99.9);
     }
     return null;
   }, [hasLiveData, isDemoMode, demoThrottle, fuelRateLPerH, speedKmH]);
@@ -670,8 +675,8 @@ export function ThrottleView() {
         <TripHistoryModal trips={trips} onClose={() => setShowHistory(false)} />
       )}
 
-      <VitalsScreen visible={showVitals} onClose={() => setShowVitals(false)} />
-      <DriverScoreScreen visible={showDriverScore} onClose={() => setShowDriverScore(false)} />
+      {showVitals && <VitalsScreen visible onClose={() => setShowVitals(false)} />}
+      {showDriverScore && <DriverScoreScreen visible onClose={() => setShowDriverScore(false)} />}
     </SafeAreaView>
   );
 }
