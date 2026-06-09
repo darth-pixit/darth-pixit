@@ -27,6 +27,7 @@ interface Sample {
   speed: number;
   fuelRateLPerH: number | null;
   engineLoadPct: number | null;
+  rpm: number | null;
 }
 
 type Phase = 'idle' | 'arming' | 'running' | 'draining';
@@ -80,12 +81,12 @@ export class TripDetector {
         break;
 
       case 'running':
-        this.samples.push({ ts: now, speed: spd, fuelRateLPerH: data.fuelRateLPerH, engineLoadPct: data.engineLoadPct });
+        this.samples.push({ ts: now, speed: spd, fuelRateLPerH: data.fuelRateLPerH, engineLoadPct: data.engineLoadPct, rpm: data.rpm });
         if (spd <= STOP_SPEED) { this.phase = 'draining'; this.phaseAt = now; }
         break;
 
       case 'draining':
-        this.samples.push({ ts: now, speed: spd, fuelRateLPerH: data.fuelRateLPerH, engineLoadPct: data.engineLoadPct });
+        this.samples.push({ ts: now, speed: spd, fuelRateLPerH: data.fuelRateLPerH, engineLoadPct: data.engineLoadPct, rpm: data.rpm });
         if (spd > STOP_SPEED) {
           this.phase = 'running';
         } else if (now - this.phaseAt >= STOP_HOLD_MS) {
@@ -113,7 +114,7 @@ export class TripDetector {
 
     for (let i = 0; i < s.length; i++) {
       const dtSec = i === 0 ? 0 : (s[i].ts - s[i - 1].ts) / 1000;
-      const { speed, fuelRateLPerH, engineLoadPct } = s[i];
+      const { speed, fuelRateLPerH, engineLoadPct, rpm } = s[i];
 
       maxSpeed = Math.max(maxSpeed, speed);
       totalSpeed += speed;
@@ -121,8 +122,15 @@ export class TripDetector {
 
       if (fuelRateLPerH !== null) fuelL += fuelRateLPerH * (dtSec / 3600);
 
-      const load = (engineLoadPct ?? 0) / 100;
-      if (load <= 0.40) ecoTicks++;
+      // Prefer engine load; fall back to RPM ratio if load isn't reported.
+      // When both are null we skip rather than defaulting to zero, which
+      // would silently inflate the eco% on cars that don't report load.
+      const load =
+        engineLoadPct != null ? engineLoadPct / 100 :
+        rpm != null ? Math.max(0, Math.min(1, rpm / 6000)) :
+        null;
+      if (load == null) { /* no throttle signal — skip this tick */ }
+      else if (load <= 0.40) ecoTicks++;
       else if (load <= 0.70) modTicks++;
       else pushTicks++;
     }
