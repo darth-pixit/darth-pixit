@@ -225,8 +225,10 @@ export class OBDManager {
     console.log('[OBD]', line);
     this.logBuf.push(line);
     if (this.logBuf.length > 80) this.logBuf.splice(0, this.logBuf.length - 80);
+    // Update this.data so the next emit()/emitCurrent() carries the fresh log,
+    // but do NOT call onUpdate here — log() fires on every PID send/receive,
+    // which would cause 8+ React re-renders per 250ms poll cycle.
     this.data = { ...this.data, debugLog: [...this.logBuf] };
-    this.onUpdate?.(this.data);
   }
 
   setUpdateHandler(fn: (data: OBDData) => void) {
