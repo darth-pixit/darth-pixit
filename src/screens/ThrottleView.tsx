@@ -315,17 +315,19 @@ export function ThrottleView() {
     return null;
   }, [hasLiveData, isDemoMode, demoThrottle, fuelRateLPerH, speedKmH]);
 
-  // Reset accumulators when session ends or demo mode toggles.
+  // Reset accumulators only when the OBD session fully ends (user disconnected
+  // or adapter errored out). Reconnecting is a transient BLE blip — don't wipe
+  // the trip average just because the adapter took 3 seconds to come back.
   useEffect(() => {
-    if (!hasLiveData) {
-      tripFuelRef.current = 0;
-      tripDistRef.current = 0;
-      binFuelRef.current = Array(BIN_COUNT).fill(0);
-      binDistRef.current = Array(BIN_COUNT).fill(0);
-      setTripAvgKmL(null);
-      setBinAvgs(Array(BIN_COUNT).fill(null));
-    }
-  }, [hasLiveData]);
+    if (isDemoMode) return;
+    if (state !== 'idle' && state !== 'error') return;
+    tripFuelRef.current = 0;
+    tripDistRef.current = 0;
+    binFuelRef.current = Array(BIN_COUNT).fill(0);
+    binDistRef.current = Array(BIN_COUNT).fill(0);
+    setTripAvgKmL(null);
+    setBinAvgs(Array(BIN_COUNT).fill(null));
+  }, [isDemoMode, state]);
 
   useEffect(() => {
     tripFuelRef.current = 0;

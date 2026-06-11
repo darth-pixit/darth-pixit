@@ -54,11 +54,16 @@ export class TripDetector {
   get tripStartTime(): number { return this.tripStart; }
 
   feed(data: OBDData): void {
-    if (data.state !== 'ready') {
+    // Only end an active trip on a full session end — idle means the user
+    // tapped Disconnect, error means the adapter gave up. Brief reconnects
+    // (scanning/connecting/reconnecting) leave the trip running so a 5-second
+    // BLE hiccup doesn't silently discard a 20-minute drive.
+    if (data.state === 'idle' || data.state === 'error') {
       if (this.active) this.finish();
       else this.phase = 'idle';
       return;
     }
+    if (data.state !== 'ready') return;
 
     const now = Date.now();
     const spd = data.speedKmH ?? 0;
@@ -128,6 +133,11 @@ export class TripDetector {
     }
 
     const total = ecoTicks + modTicks + pushTicks;
+    // Compute eco and mod first, then push = 100 - eco - mod so the three
+    // values always sum to exactly 100 regardless of rounding.
+    const eco  = total ? Math.round((ecoTicks / total) * 100) : 0;
+    const mod  = total ? Math.round((modTicks  / total) * 100) : 0;
+    const push = total ? 100 - eco - mod : 0;
     return {
       id: String(this.tripStart),
       startTime: this.tripStart,
@@ -137,9 +147,9 @@ export class TripDetector {
       avgSpeedKmH: Math.round(totalSpeed / s.length),
       distanceKm: Math.round(distKm * 10) / 10,
       totalFuelL: Math.round(fuelL * 100) / 100,
-      ecoTimePct: total ? Math.round((ecoTicks / total) * 100) : 0,
-      modTimePct: total ? Math.round((modTicks / total) * 100) : 0,
-      pushTimePct: total ? Math.round((pushTicks / total) * 100) : 0,
+      ecoTimePct: eco,
+      modTimePct: mod,
+      pushTimePct: push,
     };
   }
 }
