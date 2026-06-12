@@ -52,11 +52,13 @@ function bindOBDStore(engine: SafetyEngine): void {
   const unsubLifecycle = useOBDStore.subscribe((next, prev) => {
     const liveNow = next.state === 'ready';
     const liveBefore = prev.state === 'ready';
+    // 'reconnecting' is transient — keep the safety trip alive through adapter hiccups.
+    const isPermanentEnd = next.state === 'error' || next.state === 'idle';
 
     if (liveNow && !liveBefore && !tripStarted) {
       engine.startTrip();
       tripStarted = true;
-    } else if (!liveNow && liveBefore && tripStarted) {
+    } else if (isPermanentEnd && liveBefore && tripStarted) {
       engine.endTrip();
       tripStarted = false;
     }
