@@ -42,8 +42,22 @@ export function OTPScreen({ confirmation, phone, onBack }: Props) {
   }, []);
 
   const handleChange = (text: string, index: number) => {
-    // Allow only a single digit
-    const digit = text.replace(/[^0-9]/g, '').slice(-1);
+    const cleaned = text.replace(/[^0-9]/g, '');
+
+    // Paste path: distribute digits forward from current box.
+    if (cleaned.length > 1) {
+      const next = [...digits];
+      for (let i = 0; i < cleaned.length && index + i < CODE_LENGTH; i++) {
+        next[index + i] = cleaned[i];
+      }
+      setDigits(next);
+      const lastFilled = Math.min(index + cleaned.length, CODE_LENGTH) - 1;
+      inputRefs.current[Math.min(lastFilled + 1, CODE_LENGTH - 1)]?.focus();
+      if (next.every(Boolean)) handleVerify(next.join(''));
+      return;
+    }
+
+    const digit = cleaned.slice(-1);
     const next = [...digits];
     next[index] = digit;
     setDigits(next);
@@ -53,10 +67,7 @@ export function OTPScreen({ confirmation, phone, onBack }: Props) {
     }
 
     // Auto-submit when all filled
-    const code = next.join('');
-    if (code.length === CODE_LENGTH && next.every(Boolean)) {
-      handleVerify(code);
-    }
+    if (next.every(Boolean)) handleVerify(next.join(''));
   };
 
   const handleKeyPress = (

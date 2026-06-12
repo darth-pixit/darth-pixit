@@ -22,6 +22,12 @@ const MOTION_HOLD_MS = 8_000; // 8 s
 const STOP_SPEED = 2;          // km/h
 const STOP_HOLD_MS = 90_000;   // 90 s
 
+// At ~4 Hz poll rate, 18 000 samples ≈ 75 minutes of driving. Capping here
+// prevents unbounded memory growth on very long trips. Stats are based on
+// the first ~75 minutes; after that the trip still ends normally but later
+// samples are dropped.
+const MAX_TRIP_SAMPLES = 18_000;
+
 interface Sample {
   ts: number;
   speed: number;
@@ -54,6 +60,10 @@ export class TripDetector {
   get tripStartTime(): number { return this.tripStart; }
 
   feed(data: OBDData): void {
+    // 'reconnecting' is a transient BLE state — the adapter is expected to come
+    // back. Finishing the trip here would discard up to 90 s of driving data on
+    // every brief hiccup. Only 'error' and 'idle' (stop()) are permanent endings.
+    if (data.state === 'reconnecting') return;
     if (data.state !== 'ready') {
       if (this.active) this.finish();
       else this.phase = 'idle';
@@ -80,12 +90,16 @@ export class TripDetector {
         break;
 
       case 'running':
-        this.samples.push({ ts: now, speed: spd, fuelRateLPerH: data.fuelRateLPerH, engineLoadPct: data.engineLoadPct });
+        if (this.samples.length < MAX_TRIP_SAMPLES) {
+          this.samples.push({ ts: now, speed: spd, fuelRateLPerH: data.fuelRateLPerH, engineLoadPct: data.engineLoadPct });
+        }
         if (spd <= STOP_SPEED) { this.phase = 'draining'; this.phaseAt = now; }
         break;
 
       case 'draining':
-        this.samples.push({ ts: now, speed: spd, fuelRateLPerH: data.fuelRateLPerH, engineLoadPct: data.engineLoadPct });
+        if (this.samples.length < MAX_TRIP_SAMPLES) {
+          this.samples.push({ ts: now, speed: spd, fuelRateLPerH: data.fuelRateLPerH, engineLoadPct: data.engineLoadPct });
+        }
         if (spd > STOP_SPEED) {
           this.phase = 'running';
         } else if (now - this.phaseAt >= STOP_HOLD_MS) {
@@ -128,6 +142,10 @@ export class TripDetector {
     }
 
     const total = ecoTicks + modTicks + pushTicks;
+    // Round two, derive third as remainder so the three values always sum to 100.
+    const ecoTimePct  = total ? Math.round((ecoTicks  / total) * 100) : 0;
+    const modTimePct  = total ? Math.round((modTicks  / total) * 100) : 0;
+    const pushTimePct = total ? 100 - ecoTimePct - modTimePct          : 0;
     return {
       id: String(this.tripStart),
       startTime: this.tripStart,
@@ -137,9 +155,9 @@ export class TripDetector {
       avgSpeedKmH: Math.round(totalSpeed / s.length),
       distanceKm: Math.round(distKm * 10) / 10,
       totalFuelL: Math.round(fuelL * 100) / 100,
-      ecoTimePct: total ? Math.round((ecoTicks / total) * 100) : 0,
-      modTimePct: total ? Math.round((modTicks / total) * 100) : 0,
-      pushTimePct: total ? Math.round((pushTicks / total) * 100) : 0,
+      ecoTimePct,
+      modTimePct,
+      pushTimePct,
     };
   }
 }

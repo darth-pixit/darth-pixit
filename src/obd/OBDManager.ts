@@ -212,6 +212,7 @@ export class OBDManager {
   private tickCount = 0;
   private reconnectAttempt = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private currentSendTimer: ReturnType<typeof setTimeout> | null = null;
   private notifySubscription: { remove: () => void } | null = null;
   private cachedDeviceId: string | null = null;
   private vehicle: VehicleCfg | null = null;
@@ -254,6 +255,12 @@ export class OBDManager {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
+
+    if (this.currentSendTimer !== null) {
+      clearTimeout(this.currentSendTimer);
+      this.currentSendTimer = null;
+    }
+    this.responseResolve = null;
 
     this.notifySubscription?.remove();
     this.notifySubscription = null;
@@ -626,6 +633,16 @@ export class OBDManager {
   private async send(cmd: string, timeoutMs = 2000): Promise<string> {
     if (!this.device || !this.writeCharId || !this.serviceUuid) throw new Error('Not connected');
 
+    // Cancel any stale timer from a previous send that hasn't fired yet. Without
+    // this, a long-timeout send (e.g. 15 s ECU probe) from a dead connection fires
+    // mid-reconnect and nulls the new connection's responseResolve slot, causing
+    // the new send to silently time out and the reconnect to falsely report "ECU
+    // not responding."
+    if (this.currentSendTimer !== null) {
+      clearTimeout(this.currentSendTimer);
+      this.currentSendTimer = null;
+    }
+
     this.rxBuffer = '';
     const bytes = Buffer.from(cmd + '\r').toString('base64');
     this.log(`> ${cmd}`);
@@ -638,12 +655,15 @@ export class OBDManager {
       outerReject = rej;
     });
     const t = setTimeout(() => {
+      this.currentSendTimer = null;
       this.responseResolve = null;
       this.log(`timeout (${timeoutMs}ms) waiting for: ${cmd}`);
       outerReject(new Error('timeout'));
     }, timeoutMs);
+    this.currentSendTimer = t;
     this.responseResolve = (resp) => {
       clearTimeout(t);
+      this.currentSendTimer = null;
       this.log(`< ${resp.replace(/\s+/g, ' ').slice(0, 140)}`);
       outerResolve(resp);
     };
@@ -659,6 +679,7 @@ export class OBDManager {
         await this.doWrite(bytes);
       } catch (e2: any) {
         clearTimeout(t);
+        this.currentSendTimer = null;
         this.responseResolve = null;
         throw e2;
       }
