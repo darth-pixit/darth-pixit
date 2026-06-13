@@ -776,7 +776,7 @@ export class OBDManager {
         this.data.ambientTempC = A - 40;
         break;
       case '0143':
-        if (bytes.length >= 2) this.data.absoluteLoadPct = ((A * 256) + B) * 100 / 255;
+        if (bytes.length >= 2) this.data.absoluteLoadPct = ((A * 256) + B) * 100 / 65535;
         break;
       case '0106':
         this.data.shortFuelTrim1Pct = (A - 128) * 100 / 128;

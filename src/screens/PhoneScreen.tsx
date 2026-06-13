@@ -28,7 +28,8 @@ export function PhoneScreen({ onConfirmation }: Props) {
   const handleSend = async () => {
     const trimmed = phone.trim();
     const formatted = trimmed.startsWith('+') ? trimmed : `+${trimmed}`;
-    if (formatted.length < 8) {
+    const digitsOnly = formatted.replace(/\D/g, '');
+    if (digitsOnly.length < 7 || digitsOnly.length > 15 || !formatted.startsWith('+')) {
       Alert.alert('Invalid number', 'Please enter a valid phone number with country code (e.g. +91 9876543210).');
       return;
     }
