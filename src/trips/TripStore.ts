@@ -38,5 +38,7 @@ _det.setTripEndedHandler(async (trip) => {
   useTripStore.setState({ trips: updated, recentTrip: trip, currentTripStart: null });
   try {
     await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-  } catch {}
+  } catch (e) {
+    console.warn('[TripStore] Failed to persist trips to storage:', e);
+  }
 });
