@@ -247,6 +247,9 @@ export function ThrottleView() {
   const { engineLoadPct, rpm, state, fuelRateLPerH, speedKmH, start, stop } = useOBDStore();
   const { signOut } = useAuth();
   const { autoConnectState, completeSetup } = useAutoConnect(DEFAULT_VEHICLE);
+
+  // Stop BLE polling when the screen unmounts (sign-out, back-navigation).
+  useEffect(() => () => { stop(); }, [stop]);
   // ── trip detection ──
   const { currentTripStart, recentTrip, dismissRecentTrip, trips, loadTrips } = useTripStore();
   const [elapsed, setElapsed] = useState(0);
@@ -284,7 +287,7 @@ export function ThrottleView() {
   const [binAvgs, setBinAvgs] = useState<(number | null)[]>(Array(BIN_COUNT).fill(null));
 
   // Load persisted trips once on mount
-  useEffect(() => { loadTrips(); }, []);
+  useEffect(() => { loadTrips(); }, [loadTrips]);
 
   // Demo mode: animated sine-wave throttle simulation
   useEffect(() => {
@@ -298,6 +301,12 @@ export function ThrottleView() {
     }, 100);
     return () => clearInterval(id);
   }, [isDemoMode]);
+
+  // If the real OBD adapter comes online while demo is running, drop demo so
+  // the gauge switches to live data automatically.
+  useEffect(() => {
+    if (state === 'ready' && isDemoMode) setIsDemoMode(false);
+  }, [state, isDemoMode]);
 
   const hasLiveData = isDemoMode || state === 'ready';
 

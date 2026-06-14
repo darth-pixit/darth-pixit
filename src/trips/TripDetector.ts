@@ -55,6 +55,10 @@ export class TripDetector {
 
   feed(data: OBDData): void {
     if (data.state !== 'ready') {
+      // Hold the trip open while the adapter is reconnecting — it may come back.
+      // Only end the trip when OBD has definitely stopped (idle after user stop)
+      // or hit a terminal error.
+      if (data.state === 'reconnecting') return;
       if (this.active) this.finish();
       else this.phase = 'idle';
       return;
@@ -128,6 +132,11 @@ export class TripDetector {
     }
 
     const total = ecoTicks + modTicks + pushTicks;
+    // Compute eco and mod first; assign the remainder to push so the three
+    // values always add to exactly 100 regardless of rounding.
+    const ecoTimePct  = total ? Math.round((ecoTicks / total) * 100) : 0;
+    const modTimePct  = total ? Math.round((modTicks / total) * 100) : 0;
+    const pushTimePct = total ? 100 - ecoTimePct - modTimePct : 0;
     return {
       id: String(this.tripStart),
       startTime: this.tripStart,
@@ -137,9 +146,9 @@ export class TripDetector {
       avgSpeedKmH: Math.round(totalSpeed / s.length),
       distanceKm: Math.round(distKm * 10) / 10,
       totalFuelL: Math.round(fuelL * 100) / 100,
-      ecoTimePct: total ? Math.round((ecoTicks / total) * 100) : 0,
-      modTimePct: total ? Math.round((modTicks / total) * 100) : 0,
-      pushTimePct: total ? Math.round((pushTicks / total) * 100) : 0,
+      ecoTimePct,
+      modTimePct,
+      pushTimePct,
     };
   }
 }
