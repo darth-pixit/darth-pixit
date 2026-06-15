@@ -695,9 +695,12 @@ export class OBDManager {
           this.emitCurrent();
         }
         const lowPid = LOW_PIDS[this.lowPidIndex % LOW_PIDS.length];
+        // Advance before send: a PID that times out (adapter silence rather than
+        // "NO DATA") would otherwise freeze the rotator and starve all subsequent
+        // low-priority PIDs for the rest of the session.
+        this.lowPidIndex++;
         const raw = await this.send(lowPid, 1000);
         this.applyPID(lowPid, raw);
-        this.lowPidIndex++;
         this.emitCurrent();
       } catch (e: any) {
         // A BLE-level error (device disconnected, etc.) should trigger reconnect

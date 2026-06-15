@@ -45,17 +45,17 @@ const BG_GREEN = '#052e16';
 const AMBER_ANCHOR = 0.45;
 
 function lerpHex(a: string, b: string, t: number): string {
-  const ar = parseInt(a.slice(1, 3), 16);
-  const ag = parseInt(a.slice(3, 5), 16);
-  const ab = parseInt(a.slice(5, 7), 16);
-  const br = parseInt(b.slice(1, 3), 16);
-  const bg = parseInt(b.slice(3, 5), 16);
-  const bb = parseInt(b.slice(5, 7), 16);
-  const r = Math.round(ar + (br - ar) * t);
-  const g = Math.round(ag + (bg - ag) * t);
-  const c = Math.round(ab + (bb - ab) * t);
+  const r1 = parseInt(a.slice(1, 3), 16);
+  const g1 = parseInt(a.slice(3, 5), 16);
+  const b1 = parseInt(a.slice(5, 7), 16);
+  const r2 = parseInt(b.slice(1, 3), 16);
+  const g2 = parseInt(b.slice(3, 5), 16);
+  const b2 = parseInt(b.slice(5, 7), 16);
+  const r = Math.round(r1 + (r2 - r1) * t);
+  const g = Math.round(g1 + (g2 - g1) * t);
+  const blue = Math.round(b1 + (b2 - b1) * t);
   const hex = (n: number) => n.toString(16).padStart(2, '0');
-  return `#${hex(r)}${hex(g)}${hex(c)}`;
+  return `#${hex(r)}${hex(g)}${hex(blue)}`;
 }
 
 const BG_STRIP_COLORS: string[] = Array.from({ length: GRADIENT_STRIPS }, (_, i) => {
@@ -284,7 +284,7 @@ export function ThrottleView() {
   const [binAvgs, setBinAvgs] = useState<(number | null)[]>(Array(BIN_COUNT).fill(null));
 
   // Load persisted trips once on mount
-  useEffect(() => { loadTrips(); }, []);
+  useEffect(() => { loadTrips(); }, [loadTrips]);
 
   // Demo mode: animated sine-wave throttle simulation
   useEffect(() => {
@@ -431,7 +431,7 @@ export function ThrottleView() {
 
   function idleNudge(): string {
     if (state === 'error') return 'OBD connection failed. Tap Retry or try Demo mode.';
-    if (state === 'idle') return 'OBD adapter disconnected. Tap Reconnect or try Demo mode.';
+    if (state === 'idle') return 'Tap "Connect OBD" to start, or try Demo mode.';
     return 'Tap "Try Demo" to preview while the adapter connects.';
   }
 
@@ -611,7 +611,7 @@ export function ThrottleView() {
             </TouchableOpacity>
           ) : (
             <TouchableOpacity style={[styles.btn, styles.btnPrimary]} onPress={() => start(DEFAULT_VEHICLE)}>
-              <Text style={styles.btnText}>{state === 'error' ? 'Retry' : 'Reconnect'}</Text>
+              <Text style={styles.btnText}>{state === 'error' ? 'Retry' : 'Connect OBD'}</Text>
             </TouchableOpacity>
           )}
           <TouchableOpacity
