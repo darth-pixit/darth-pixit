@@ -22,6 +22,11 @@ const MOTION_HOLD_MS = 8_000; // 8 s
 const STOP_SPEED = 2;          // km/h
 const STOP_HOLD_MS = 90_000;   // 90 s
 
+// Throttle-zone thresholds (engine load fraction 0–1).
+// Keep in sync with ThrottleView.tsx — both files import these.
+export const ZONE_ECO_LIMIT = 0.40;
+export const ZONE_MOD_LIMIT = 0.70;
+
 interface Sample {
   ts: number;
   speed: number;
@@ -122,8 +127,8 @@ export class TripDetector {
       if (fuelRateLPerH !== null) fuelL += fuelRateLPerH * (dtSec / 3600);
 
       const load = (engineLoadPct ?? 0) / 100;
-      if (load <= 0.40) ecoTicks++;
-      else if (load <= 0.70) modTicks++;
+      if (load <= ZONE_ECO_LIMIT) ecoTicks++;
+      else if (load <= ZONE_MOD_LIMIT) modTicks++;
       else pushTicks++;
     }
 

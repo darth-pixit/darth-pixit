@@ -90,7 +90,7 @@ function tireSeverity(kpa: number | null): Severity {
 
 function coolantSeverity(c: number | null): Severity {
   if (c == null) return 'neutral';
-  if (c >= 110) return 'bad';
+  if (c >= 105) return 'bad';
   if (c >= 100 || c < 60) return 'warn';
   return 'good';
 }
@@ -157,7 +157,7 @@ function buildSections(d: OBDData): VitalSection[] {
           value: fmt(d.coolantC, 0),
           unit: '°C',
           severity: coolantSeverity(d.coolantC),
-          hint: 'Normal 80–105°C. Above 110°C risks overheating.',
+          hint: 'Normal 80–100°C. Above 105°C risks overheating.',
         },
         {
           label: 'Engine Oil Temp',
@@ -336,12 +336,12 @@ function buildSections(d: OBDData): VitalSection[] {
           label: 'Distance With MIL On',
           value: fmt(d.distanceMilOnKm, 0),
           unit: 'km',
-          severity: (d.distanceMilOnKm ?? 0) > 0 ? 'warn' : 'good',
+          severity: d.distanceMilOnKm == null ? 'neutral' : d.distanceMilOnKm > 0 ? 'warn' : 'good',
         },
         {
           label: 'Time With MIL On',
           value: fmtMinutes(d.timeMilOnMin),
-          severity: (d.timeMilOnMin ?? 0) > 0 ? 'warn' : 'good',
+          severity: d.timeMilOnMin == null ? 'neutral' : d.timeMilOnMin > 0 ? 'warn' : 'good',
         },
       ],
     },

@@ -901,7 +901,9 @@ function parseHexResponse(raw: string, headerLen = 2): number[] | null {
   }
   if (parts.length <= headerLen) return null;
   try {
-    return parts.slice(headerLen).map((h) => parseInt(h, 16));
+    const bytes = parts.slice(headerLen).map((h) => parseInt(h, 16));
+    if (bytes.some((n) => !Number.isFinite(n))) return null;
+    return bytes;
   } catch {
     return null;
   }

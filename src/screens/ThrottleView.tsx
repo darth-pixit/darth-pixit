@@ -20,7 +20,7 @@ import { VehicleCfg } from '../obd/OBDManager';
 import { useAuth } from '../auth/AuthContext';
 import { useAutoConnect } from '../obd/useAutoConnect';
 import { useTripStore } from '../trips/TripStore';
-import { Trip } from '../trips/TripDetector';
+import { Trip, ZONE_ECO_LIMIT, ZONE_MOD_LIMIT } from '../trips/TripDetector';
 import { VitalsScreen } from './VitalsScreen';
 import { DriverScoreScreen } from './DriverScoreScreen';
 
@@ -31,8 +31,8 @@ const TRACK_H = 72;
 const THUMB_W = 6;
 const CORNER = 14;
 
-const ECO_LIMIT = 0.40;
-const MOD_LIMIT = 0.70;
+const ECO_LIMIT = ZONE_ECO_LIMIT;
+const MOD_LIMIT = ZONE_MOD_LIMIT;
 
 // Reversed-orientation gradient anchors (t=0 is left edge, t=1 is right edge).
 // Left = push (red), middle = moderate (amber), right = eco (green).
@@ -123,9 +123,12 @@ const DEFAULT_VEHICLE: VehicleCfg = {
 // ─── Trip detection helpers ───────────────────────────────────────────────────
 
 function fmtElapsed(sec: number): string {
-  const m = Math.floor(sec / 60);
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
   const s = sec % 60;
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  const mm = String(m).padStart(2, '0');
+  const ss = String(s).padStart(2, '0');
+  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
 }
 
 function fmtDuration(sec: number): string {
@@ -732,7 +735,7 @@ const styles = StyleSheet.create({
   fill: {
     position: 'absolute',
     top: 0,
-    right: 0,
+    left: 0,
     height: TRACK_H,
     opacity: 0.42,
   },
