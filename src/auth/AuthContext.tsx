@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import auth, { FirebaseAuthTypes } from '@react-native-firebase/auth';
+import { OBDManager } from '../obd/OBDManager';
 
 // In dev/debug builds, disable native app verification so test phone numbers
 // configured in Firebase Console (Auth > Sign-in method > Phone > "Phone numbers
@@ -46,7 +47,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await confirmation.confirm(code);
   };
 
-  const signOut = () => auth().signOut();
+  const signOut = () => {
+    OBDManager.getInstance().stop();
+    return auth().signOut();
+  };
 
   return (
     <AuthContext.Provider value={{ user, initializing, sendOTP, confirmOTP, signOut }}>
