@@ -319,6 +319,10 @@ export class OBDManager {
 
   private async connect() {
     if (!(await this.waitForPoweredOn())) return;
+    // stop() may have been called while we were waiting for BLE to power on.
+    // Without this guard, connect() would continue and emit 'connecting' even
+    // though the user already requested a disconnect.
+    if (!this.active) return;
 
     if (this.cachedDeviceId) {
       try {
