@@ -837,6 +837,7 @@ export class OBDManager {
   private scheduleReconnect() {
     if (!this.active) return;
     this.polling = false;
+    this.responseResolve = null;
     this.reconnectAttempt++;
     if (this.reconnectAttempt > 8) {
       this.emit({ state: 'error', errorMsg: 'Lost connection. Check the adapter.' });
