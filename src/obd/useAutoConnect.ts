@@ -57,10 +57,17 @@ export function useAutoConnect(vehicle: VehicleCfg): {
     // effect fires (e.g. bridge busy on first launch), resolve it ourselves.
     // The 3 s timeout ensures the loading screen never hangs indefinitely — it
     // falls back to needs_setup so the user sees UI rather than a black screen.
+    // `settled` prevents the eagerRead .then() from overriding the timeout fallback
+    // (or vice-versa) in the rare case where both race to set state.
+    let settled = false;
     const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
       setAutoConnectState({ phase: 'needs_setup' });
     }, 3000);
     eagerRead.then((val) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
       setAutoConnectState(val === 'true' ? { phase: 'ready' } : { phase: 'needs_setup' });
     });

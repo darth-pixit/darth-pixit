@@ -16,7 +16,7 @@ export function OBDStatusBanner() {
 
   if (state === 'idle') return null;
 
-  const configs = {
+  const configs: Record<string, { color: string; label: string; showSpinner: boolean }> = {
     scanning:     { color: '#F5A623', label: 'Scanning for adapter…', showSpinner: true  },
     connecting:   { color: '#F5A623', label: 'Connecting…',           showSpinner: true  },
     ready:        { color: '#7ED321', label: adapterName ?? 'OBD',    showSpinner: false },

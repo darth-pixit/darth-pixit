@@ -123,9 +123,12 @@ const DEFAULT_VEHICLE: VehicleCfg = {
 // ─── Trip detection helpers ───────────────────────────────────────────────────
 
 function fmtElapsed(sec: number): string {
-  const m = Math.floor(sec / 60);
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
   const s = sec % 60;
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  const mm = String(m).padStart(2, '0');
+  const ss = String(s).padStart(2, '0');
+  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
 }
 
 function fmtDuration(sec: number): string {
@@ -284,6 +287,7 @@ export function ThrottleView() {
   const [binAvgs, setBinAvgs] = useState<(number | null)[]>(Array(BIN_COUNT).fill(null));
 
   // Load persisted trips once on mount
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { loadTrips(); }, []);
 
   // Demo mode: animated sine-wave throttle simulation
