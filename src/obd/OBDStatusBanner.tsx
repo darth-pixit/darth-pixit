@@ -47,23 +47,25 @@ export function OBDStatusBanner() {
         )}
       </View>
 
-      <Modal visible={showLog} animationType="slide" onRequestClose={() => setShowLog(false)}>
-        <View style={styles.modal}>
-          <View style={styles.modalHeader}>
-            <Text style={styles.modalTitle}>OBD Debug Log</Text>
-            <TouchableOpacity onPress={() => setShowLog(false)}>
-              <Text style={styles.modalClose}>Close</Text>
-            </TouchableOpacity>
+      {showLog && (
+        <Modal visible animationType="slide" onRequestClose={() => setShowLog(false)}>
+          <View style={styles.modal}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>OBD Debug Log</Text>
+              <TouchableOpacity onPress={() => setShowLog(false)}>
+                <Text style={styles.modalClose}>Close</Text>
+              </TouchableOpacity>
+            </View>
+            <ScrollView style={styles.logScroll}>
+              {debugLog.map((line, i) => (
+                <Text key={i} style={styles.logLine} selectable>
+                  {line}
+                </Text>
+              ))}
+            </ScrollView>
           </View>
-          <ScrollView style={styles.logScroll}>
-            {debugLog.map((line, i) => (
-              <Text key={i} style={styles.logLine} selectable>
-                {line}
-              </Text>
-            ))}
-          </ScrollView>
-        </View>
-      </Modal>
+        </Modal>
+      )}
     </>
   );
 }
