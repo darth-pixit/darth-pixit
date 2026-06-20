@@ -225,8 +225,9 @@ export class OBDManager {
     console.log('[OBD]', line);
     this.logBuf.push(line);
     if (this.logBuf.length > 80) this.logBuf.splice(0, this.logBuf.length - 80);
-    this.data = { ...this.data, debugLog: [...this.logBuf] };
-    this.onUpdate?.(this.data);
+    // No Zustand emit here — log lines are piggybacked on the next emitCurrent()
+    // or emit() call. Emitting per-log caused ~32 spurious re-renders per second
+    // during the polling hot loop.
   }
 
   setUpdateHandler(fn: (data: OBDData) => void) {
@@ -690,13 +691,16 @@ export class OBDManager {
         // arrives rather than waiting for a full round of 4 PIDs to complete.
         for (const pid of HIGH_PIDS) {
           const raw = await this.send(pid, 1000);
-          this.applyPID(pid, raw);
+          // isEcuUnreachable guards against ELM327 status strings ("NO DATA",
+          // "BUFFER FULL", etc.) whose partial hex content can corrupt
+          // single-byte PIDs (e.g. "BUFFER FULL" → speed = 15 km/h).
+          if (!isEcuUnreachable(raw)) this.applyPID(pid, raw);
           this.computeFuelRate();
           this.emitCurrent();
         }
         const lowPid = LOW_PIDS[this.lowPidIndex % LOW_PIDS.length];
         const raw = await this.send(lowPid, 1000);
-        this.applyPID(lowPid, raw);
+        if (!isEcuUnreachable(raw)) this.applyPID(lowPid, raw);
         this.lowPidIndex++;
         this.emitCurrent();
       } catch (e: any) {
@@ -858,7 +862,9 @@ export class OBDManager {
   private emitCurrent() {
     // Spread to a new object so Zustand's Object.is guard always sees a fresh
     // reference and triggers re-renders, regardless of whether log() ran first.
-    this.data = { ...this.data };
+    // Refresh debugLog here (not in log()) to keep the Zustand update rate
+    // proportional to PID poll cycles rather than per log line.
+    this.data = { ...this.data, debugLog: [...this.logBuf] };
     this.onUpdate?.(this.data);
   }
 }
