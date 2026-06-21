@@ -128,6 +128,13 @@ export class TripDetector {
     }
 
     const total = ecoTicks + modTicks + pushTicks;
+    // Use the largest-remainder method (compute eco+mod first, derive push as
+    // remainder) so the three values always sum to exactly 100. Independent
+    // Math.round on all three can produce sums of 99 or 101, breaking the
+    // flex-based progress bar in TripSummaryModal.
+    const ecoTimePct  = total ? Math.round((ecoTicks / total) * 100) : 0;
+    const modTimePct  = total ? Math.round((modTicks / total) * 100) : 0;
+    const pushTimePct = total ? 100 - ecoTimePct - modTimePct : 0;
     return {
       id: String(this.tripStart),
       startTime: this.tripStart,
@@ -137,9 +144,9 @@ export class TripDetector {
       avgSpeedKmH: Math.round(totalSpeed / s.length),
       distanceKm: Math.round(distKm * 10) / 10,
       totalFuelL: Math.round(fuelL * 100) / 100,
-      ecoTimePct: total ? Math.round((ecoTicks / total) * 100) : 0,
-      modTimePct: total ? Math.round((modTicks / total) * 100) : 0,
-      pushTimePct: total ? Math.round((pushTicks / total) * 100) : 0,
+      ecoTimePct,
+      modTimePct,
+      pushTimePct,
     };
   }
 }

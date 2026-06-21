@@ -336,11 +336,18 @@ export class EventDetector {
         }
       }
     } else if (this.openOverspeed) {
-      const durationMs = this.openOverspeed.lastOverT - this.openOverspeed.startedAt;
-      if (durationMs >= this.cfg.minOverspeedDurationS * 1000) {
-        this.closeEvent(this.openOverspeed, this.openOverspeed.lastOverT);
+      // Apply the same merge-gap logic used for hard-accel/brake/corner so
+      // a brief GPS speed dip below the limit (one or two ticks) doesn't
+      // fragment a single continuous speeding episode into multiple events.
+      const gapMs = t - this.openOverspeed.lastOverT;
+      if (gapMs > this.cfg.maxEventGapS * 1000) {
+        const durationMs = this.openOverspeed.lastOverT - this.openOverspeed.startedAt;
+        if (durationMs >= this.cfg.minOverspeedDurationS * 1000) {
+          this.closeEvent(this.openOverspeed, this.openOverspeed.lastOverT);
+        }
+        this.openOverspeed = null;
       }
-      this.openOverspeed = null;
+      // else: inside the merge window — keep the event open and wait.
     }
   }
 

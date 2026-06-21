@@ -37,6 +37,10 @@ export function initSafetyEngine(): Promise<SafetyEngine> {
       bindOBDStore(engine);
       return engine;
     });
+    // Clear the cached promise on failure so the next call can retry rather
+    // than returning a permanently-rejected promise (e.g. transient
+    // AsyncStorage error on cold start).
+    enginePromise.catch(() => { enginePromise = null; });
   }
   return enginePromise;
 }

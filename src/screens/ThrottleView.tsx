@@ -477,8 +477,8 @@ export function ThrottleView() {
 
   if (autoConnectState.phase === 'loading') {
     return (
-      <SafeAreaView style={styles.safe}>
-        <ActivityIndicator size="large" color="#22C55E" style={styles.loadingSpinner} />
+      <SafeAreaView style={[styles.safe, styles.loadingCenter]}>
+        <ActivityIndicator size="large" color="#22C55E" />
       </SafeAreaView>
     );
   }
@@ -683,8 +683,9 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#0D0D0D',
   },
-  loadingSpinner: {
-    flex: 1,
+  loadingCenter: {
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   body: {
     flex: 1,

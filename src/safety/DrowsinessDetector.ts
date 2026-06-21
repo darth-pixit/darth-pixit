@@ -60,10 +60,16 @@ import { GyroscopeSample, DrowsinessSignal, SafetyConfig, DEFAULT_SAFETY_CONFIG 
 
 export type DrowsinessListener = (signal: DrowsinessSignal) => void;
 
+/** Timestamped sample for the rolling window. */
+interface TimedSample {
+  t: number;
+  mag: number;
+}
+
 /** Samples collected for one statistical window. */
 interface Window {
   startT: number;
-  samples: number[]; // angular velocity magnitude values
+  samples: TimedSample[];
 }
 
 export class DrowsinessDetector {
@@ -71,7 +77,7 @@ export class DrowsinessDetector {
   private listener: DrowsinessListener | null = null;
 
   /** Calibration: collect samples during NORMAL early-trip driving. */
-  private calibrationSamples: number[] = [];
+  private calibrationSamples: TimedSample[] = [];
   private calibrationStart = 0;
   private calibrationComplete = false;
   private baselineVariance = 0;
@@ -116,30 +122,39 @@ export class DrowsinessDetector {
     // Calibration phase
     if (!this.calibrationComplete) {
       if (this.calibrationStart === 0) this.calibrationStart = sample.t;
-      this.calibrationSamples.push(mag);
+      this.calibrationSamples.push({ t: sample.t, mag });
       if (sample.t - this.calibrationStart >= calibMinMs) {
-        this.baselineVariance = sampleVariance(this.calibrationSamples);
+        this.baselineVariance = sampleVariance(this.calibrationSamples.map(s => s.mag));
         this.calibrationComplete = true;
-        // Pre-fill the rolling window with calibration samples so we
-        // have a full 60 s of history right after calibration.
-        this.window = { startT: this.calibrationStart, samples: [...this.calibrationSamples] };
+        // Pre-fill the rolling window with calibration samples so we have a
+        // full 60 s of history right after calibration — evict anything older
+        // than WINDOW_MS immediately so the window doesn't start oversized.
+        const cutoffT = sample.t - this.WINDOW_MS;
+        this.window = {
+          startT: this.calibrationStart,
+          samples: this.calibrationSamples.filter(s => s.t >= cutoffT),
+        };
       }
       return;
     }
 
-    // Rolling window update
+    // Rolling window update — evict by real elapsed time, not by sample count.
+    // A count-based approach breaks when the gyroscope delivers at a rate other
+    // than the assumed 60 Hz (e.g. 30 Hz → 120 s window, 100 Hz → 36 s window).
     if (this.window.startT === 0) this.window.startT = sample.t;
-    this.window.samples.push(mag);
-    // Evict samples older than WINDOW_MS.
-    const cutoffIndex = this.window.samples.length -
-      Math.round((this.WINDOW_MS / 1000) * 60); // approximate at 60 Hz
-    if (cutoffIndex > 0) {
-      this.window.samples = this.window.samples.slice(cutoffIndex);
+    this.window.samples.push({ t: sample.t, mag });
+    const cutoffT = sample.t - this.WINDOW_MS;
+    while (this.window.samples.length > 0 && this.window.samples[0].t < cutoffT) {
+      this.window.samples.shift();
     }
 
-    if (this.window.samples.length < 60) return; // need at least 1 s of data
+    // Require at least 1 s of real data before evaluating.
+    const windowSpanMs = this.window.samples.length >= 2
+      ? this.window.samples[this.window.samples.length - 1].t - this.window.samples[0].t
+      : 0;
+    if (windowSpanMs < 1000) return;
 
-    const currentVariance = sampleVariance(this.window.samples);
+    const currentVariance = sampleVariance(this.window.samples.map(s => s.mag));
     if (this.baselineVariance < 1e-6) return; // degenerate baseline
     const ratio = currentVariance / this.baselineVariance;
 
@@ -164,11 +179,11 @@ export class DrowsinessDetector {
   }
 
   reset(): void {
-    this.calibrationSamples = [];
+    this.calibrationSamples = [] as TimedSample[];
     this.calibrationStart = 0;
     this.calibrationComplete = false;
     this.baselineVariance = 0;
-    this.window = { startT: 0, samples: [] };
+    this.window = { startT: 0, samples: [] as TimedSample[] };
     this.elevatedSince = 0;
     this.lastAlertT = 0;
     this.currentSpeedKmH = 0;
