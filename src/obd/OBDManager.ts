@@ -239,6 +239,9 @@ export class OBDManager {
     this.reconnectAttempt = 0;
     this.tickCount = 0;
     this.logBuf = [];
+    // Reset all sensor values so a previous session's stale data never
+    // bleeds through into the new connection (visible during scan / retry).
+    this.data = { ...defaultOBDData, debugLog: [] };
     this.log('start()');
     await this.connect();
   }
@@ -839,7 +842,10 @@ export class OBDManager {
     this.polling = false;
     this.reconnectAttempt++;
     if (this.reconnectAttempt > 8) {
-      this.emit({ state: 'error', errorMsg: 'Lost connection. Check the adapter.' });
+      // Null out all sensor fields so stale values from the dropped session
+      // don't persist in the error-state UI (e.g. showing 45 km/h, 2000 rpm
+      // while the adapter is unplugged).
+      this.emit({ ...defaultOBDData, state: 'error', errorMsg: 'Lost connection. Check the adapter.' });
       return;
     }
     const delay = Math.min(1000 * Math.pow(2, this.reconnectAttempt - 1), 30000);
