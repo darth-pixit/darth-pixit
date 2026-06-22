@@ -22,7 +22,10 @@ export const useTripStore = create<TripState>((set, get) => ({
     try {
       const raw = await AsyncStorage.getItem(STORAGE_KEY);
       if (raw) set({ trips: JSON.parse(raw) });
-    } catch {}
+    } catch (e) {
+      console.warn('[TripStore] corrupt trip data, clearing:', e);
+      AsyncStorage.removeItem(STORAGE_KEY).catch(() => {});
+    }
   },
 }));
 
