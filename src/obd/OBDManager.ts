@@ -319,12 +319,21 @@ export class OBDManager {
 
   private async connect() {
     if (!(await this.waitForPoweredOn())) return;
+    // stop() may have been called while we were waiting for BLE to power on.
+    if (!this.active) return;
 
     if (this.cachedDeviceId) {
       try {
         this.emit({ state: 'connecting' });
         this.log(`reconnecting to cached ${this.cachedDeviceId}`);
         this.device = await this.getBle().connectToDevice(this.cachedDeviceId, { timeout: 8000 });
+        // stop() sets this.device = null and calls cancelConnection, but connectToDevice
+        // may have completed after that, leaving a live device. Bail cleanly.
+        if (!this.active) {
+          this.device?.cancelConnection().catch(() => {});
+          this.device = null;
+          return;
+        }
         await this.onConnected();
         return;
       } catch (e: any) {
@@ -333,9 +342,15 @@ export class OBDManager {
       }
     }
 
+    if (!this.active) return;
+
     this.emit({ state: 'scanning' });
     this.log('scanning for OBD adapter (15s)');
     const found = await this.scan();
+    // stop() may have been called during the 15 s scan window. Without this guard
+    // the timed-out scan resolve(null) causes connect() to emit an error state that
+    // overwrites the clean 'idle' state stop() already emitted.
+    if (!this.active) return;
     if (!found) {
       this.emit({
         state: 'error',
