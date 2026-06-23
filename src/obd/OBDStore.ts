@@ -12,7 +12,12 @@ interface OBDStore extends OBDData {
 export const useOBDStore = create<OBDStore>((set) => {
   OBDManager.getInstance().setUpdateHandler((data: OBDData) => {
     set(data);
-    TripDetector.getInstance().feed(data);
+    try {
+      TripDetector.getInstance().feed(data);
+    } catch (e) {
+      // A TripDetector throw must not break the OBD state update pipeline.
+      console.warn('[TripDetector] feed() threw:', e);
+    }
   });
 
   return {
