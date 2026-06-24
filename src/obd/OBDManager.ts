@@ -213,6 +213,7 @@ export class OBDManager {
   private reconnectAttempt = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private notifySubscription: { remove: () => void } | null = null;
+  private disconnectSubscription: { remove: () => void } | null = null;
   private cachedDeviceId: string | null = null;
   private vehicle: VehicleCfg | null = null;
   private onUpdate: ((data: OBDData) => void) | null = null;
@@ -257,6 +258,8 @@ export class OBDManager {
 
     this.notifySubscription?.remove();
     this.notifySubscription = null;
+    this.disconnectSubscription?.remove();
+    this.disconnectSubscription = null;
 
     try {
       await this.device?.cancelConnection();
@@ -410,7 +413,7 @@ export class OBDManager {
     const services = await this.device.services();
     this.log(`services: ${services.map((s) => s.uuid).join(', ') || '<none>'}`);
 
-    const picked = await this.pickCharacteristics();
+    const picked = await this.pickCharacteristics(services);
     if (!picked) {
       if (this.active) {
         this.emit({
@@ -455,7 +458,11 @@ export class OBDManager {
       }
     );
 
-    this.device.onDisconnected((err) => {
+    // Remove any leftover handler from a previous connection before registering
+    // a new one — otherwise every reconnect stacks another listener and they
+    // all fire on the next disconnect.
+    this.disconnectSubscription?.remove();
+    this.disconnectSubscription = this.device.onDisconnected((err) => {
       this.log(`disconnected: ${err?.message ?? 'ok'}`);
       // Guard on `active`, not `polling`: if the adapter drops during the
       // init/probe phase (before pollLoop starts), `polling` is still false
@@ -546,17 +553,17 @@ export class OBDManager {
     }
   }
 
-  private async pickCharacteristics(): Promise<{
+  private async pickCharacteristics(services?: Awaited<ReturnType<Device['services']>>): Promise<{
     serviceUuid: string;
     writeUuid: string;
     notifyUuid: string;
     writeWithResponse: boolean;
   } | null> {
     if (!this.device) return null;
-    const services = await this.device.services();
+    const svcs = services ?? await this.device.services();
 
     // Rank services: known-good UUIDs first, then anything else.
-    const ranked = [...services].sort((a, b) => {
+    const ranked = [...svcs].sort((a, b) => {
       const ai = KNOWN_SERVICES.findIndex((u) => a.uuid.toLowerCase().startsWith(u.toLowerCase()));
       const bi = KNOWN_SERVICES.findIndex((u) => b.uuid.toLowerCase().startsWith(u.toLowerCase()));
       return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi);
@@ -836,6 +843,9 @@ export class OBDManager {
 
   private scheduleReconnect() {
     if (!this.active) return;
+    // A timer is already queued (e.g. pollLoop BLE-error path fired first,
+    // then onDisconnected fired too). Don't stack a second connect() call.
+    if (this.reconnectTimer !== null) return;
     this.polling = false;
     this.reconnectAttempt++;
     if (this.reconnectAttempt > 8) {
