@@ -22,7 +22,9 @@ export const useTripStore = create<TripState>((set, get) => ({
     try {
       const raw = await AsyncStorage.getItem(STORAGE_KEY);
       if (raw) set({ trips: JSON.parse(raw) });
-    } catch {}
+    } catch (e) {
+      console.error('[TripStore] Failed to load trips:', e);
+    }
   },
 }));
 
@@ -38,5 +40,7 @@ _det.setTripEndedHandler(async (trip) => {
   useTripStore.setState({ trips: updated, recentTrip: trip, currentTripStart: null });
   try {
     await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-  } catch {}
+  } catch (e) {
+    console.error('[TripStore] Failed to persist trips:', e);
+  }
 });

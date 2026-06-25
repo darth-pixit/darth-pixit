@@ -225,8 +225,11 @@ export class OBDManager {
     console.log('[OBD]', line);
     this.logBuf.push(line);
     if (this.logBuf.length > 80) this.logBuf.splice(0, this.logBuf.length - 80);
+    // Only update the in-memory data object; do NOT call onUpdate here.
+    // emit() and emitCurrent() already include debugLog — calling onUpdate on
+    // every log line causes ~8 unnecessary Zustand updates per second during
+    // polling, re-rendering all OBD consumers for no visible change.
     this.data = { ...this.data, debugLog: [...this.logBuf] };
-    this.onUpdate?.(this.data);
   }
 
   setUpdateHandler(fn: (data: OBDData) => void) {
@@ -836,6 +839,10 @@ export class OBDManager {
 
   private scheduleReconnect() {
     if (!this.active) return;
+    // Guard: onDisconnected and pollLoop can both call this for the same
+    // disconnect event. Only the first call should schedule a reconnect;
+    // the second just sees the timer already running and bails.
+    if (this.reconnectTimer !== null) return;
     this.polling = false;
     this.reconnectAttempt++;
     if (this.reconnectAttempt > 8) {
