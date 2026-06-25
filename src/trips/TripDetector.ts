@@ -128,6 +128,35 @@ export class TripDetector {
     }
 
     const total = ecoTicks + modTicks + pushTicks;
+
+    // Largest-remainder rounding ensures eco + mod + push === 100 exactly,
+    // preventing the flex bar in TripSummaryModal from over- or under-filling.
+    let [ecoPct, modPct, pushPct] = [0, 0, 0];
+    if (total > 0) {
+      const rawEco  = (ecoTicks  / total) * 100;
+      const rawMod  = (modTicks  / total) * 100;
+      const rawPush = (pushTicks / total) * 100;
+      const floorEco  = Math.floor(rawEco);
+      const floorMod  = Math.floor(rawMod);
+      const floorPush = Math.floor(rawPush);
+      const remainder = 100 - floorEco - floorMod - floorPush;
+      // Distribute the leftover 1 point to whichever has the largest fractional part.
+      const fracs: Array<[number, 'eco' | 'mod' | 'push']> = [
+        [rawEco  - floorEco,  'eco'],
+        [rawMod  - floorMod,  'mod'],
+        [rawPush - floorPush, 'push'],
+      ];
+      fracs.sort((a, b) => b[0] - a[0]);
+      ecoPct  = floorEco;
+      modPct  = floorMod;
+      pushPct = floorPush;
+      for (let r = 0; r < remainder; r++) {
+        if (fracs[r][1] === 'eco')  ecoPct++;
+        else if (fracs[r][1] === 'mod') modPct++;
+        else pushPct++;
+      }
+    }
+
     return {
       id: String(this.tripStart),
       startTime: this.tripStart,
@@ -137,9 +166,9 @@ export class TripDetector {
       avgSpeedKmH: Math.round(totalSpeed / s.length),
       distanceKm: Math.round(distKm * 10) / 10,
       totalFuelL: Math.round(fuelL * 100) / 100,
-      ecoTimePct: total ? Math.round((ecoTicks / total) * 100) : 0,
-      modTimePct: total ? Math.round((modTicks / total) * 100) : 0,
-      pushTimePct: total ? Math.round((pushTicks / total) * 100) : 0,
+      ecoTimePct: ecoPct,
+      modTimePct: modPct,
+      pushTimePct: pushPct,
     };
   }
 }
