@@ -213,6 +213,8 @@ export class OBDManager {
   private reconnectAttempt = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private notifySubscription: { remove: () => void } | null = null;
+  // Abort handle for an in-progress device scan — set by scan(), cleared by stop().
+  private stopScanFn: (() => void) | null = null;
   private cachedDeviceId: string | null = null;
   private vehicle: VehicleCfg | null = null;
   private onUpdate: ((data: OBDData) => void) | null = null;
@@ -255,6 +257,10 @@ export class OBDManager {
       this.reconnectTimer = null;
     }
 
+    // Abort any in-progress BLE scan immediately so connect() bails out.
+    this.stopScanFn?.();
+    this.stopScanFn = null;
+
     this.notifySubscription?.remove();
     this.notifySubscription = null;
 
@@ -271,6 +277,8 @@ export class OBDManager {
 
   private async waitForPoweredOn(timeoutMs = 8000): Promise<boolean> {
     const state = await this.getBle().state();
+    // stop() may have been called while the async state check was in-flight.
+    if (!this.active) return false;
     this.log(`BLE state: ${state}`);
     if (state === 'PoweredOn') return true;
     if (state === 'Unauthorized') {
@@ -296,22 +304,26 @@ export class OBDManager {
         if (s === 'Unauthorized' || s === 'Unsupported') {
           sub.remove();
           clearTimeout(timer);
-          this.emit({
-            state: 'error',
-            errorMsg:
-              s === 'Unauthorized'
-                ? 'Bluetooth permission denied. Enable it in Settings.'
-                : 'BLE not supported on this device.',
-          });
+          if (this.active) {
+            this.emit({
+              state: 'error',
+              errorMsg:
+                s === 'Unauthorized'
+                  ? 'Bluetooth permission denied. Enable it in Settings.'
+                  : 'BLE not supported on this device.',
+            });
+          }
           resolve(false);
         }
       }, true);
       const timer = setTimeout(() => {
         sub.remove();
-        this.emit({
-          state: 'error',
-          errorMsg: 'Bluetooth is off. Turn it on and try again.',
-        });
+        if (this.active) {
+          this.emit({
+            state: 'error',
+            errorMsg: 'Bluetooth is off. Turn it on and try again.',
+          });
+        }
         resolve(false);
       }, timeoutMs);
     });
@@ -319,15 +331,20 @@ export class OBDManager {
 
   private async connect() {
     if (!(await this.waitForPoweredOn())) return;
+    // waitForPoweredOn already checks this.active internally, but guard here
+    // too in case stop() raced with the final resolve path.
+    if (!this.active) return;
 
     if (this.cachedDeviceId) {
       try {
         this.emit({ state: 'connecting' });
         this.log(`reconnecting to cached ${this.cachedDeviceId}`);
         this.device = await this.getBle().connectToDevice(this.cachedDeviceId, { timeout: 8000 });
+        if (!this.active) return;
         await this.onConnected();
         return;
       } catch (e: any) {
+        if (!this.active) return;
         this.log(`cached reconnect failed: ${e?.message ?? e}`);
         this.cachedDeviceId = null;
       }
@@ -336,6 +353,9 @@ export class OBDManager {
     this.emit({ state: 'scanning' });
     this.log('scanning for OBD adapter (15s)');
     const found = await this.scan();
+    // stop() calls stopScanFn which resolves the scan early with null; either
+    // way, bail out here if no longer active so we don't emit a stale state.
+    if (!this.active) return;
     if (!found) {
       this.emit({
         state: 'error',
@@ -350,9 +370,11 @@ export class OBDManager {
     this.emit({ state: 'connecting', adapterName: found.name ?? 'OBD Adapter' });
     try {
       this.device = await found.connect({ timeout: 8000 });
+      if (!this.active) return;
       this.cachedDeviceId = this.device.id;
       await this.onConnected();
     } catch (e: any) {
+      if (!this.active) return;
       this.log(`connect/onConnected failed: ${e?.message ?? e}`);
       this.scheduleReconnect();
     }
@@ -360,11 +382,25 @@ export class OBDManager {
 
   private async scan(): Promise<Device | null> {
     return new Promise((resolve) => {
-      let found: Device | null = null;
-      const timer = setTimeout(() => {
+      let settled = false;
+      const finish = (result: Device | null) => {
+        if (settled) return;
+        settled = true;
+        this.stopScanFn = null;
         this.getBle().stopDeviceScan();
+        clearTimeout(timer);
+        resolve(result);
+      };
+
+      // Expose an abort handle so stop() can terminate the scan immediately.
+      this.stopScanFn = () => {
+        this.log('scan: aborted by stop()');
+        finish(null);
+      };
+
+      const timer = setTimeout(() => {
         this.log('scan: no OBD adapter found after 15s');
-        resolve(null);
+        finish(null);
       }, 15000);
 
       this.getBle().startDeviceScan(null, { allowDuplicates: false }, (err, device) => {
@@ -391,12 +427,9 @@ export class OBDManager {
           name.includes('BLE-OBD') ||
           name.includes('V-LINK') ||
           name.startsWith('IOS-VLINK');
-        if (isOBD && !found) {
-          found = device;
+        if (isOBD && !settled) {
           this.log(`scan: matched "${rawName}" id=${device.id}`);
-          clearTimeout(timer);
-          this.getBle().stopDeviceScan();
-          resolve(device);
+          finish(device);
         }
       });
     });
@@ -901,7 +934,10 @@ function parseHexResponse(raw: string, headerLen = 2): number[] | null {
   }
   if (parts.length <= headerLen) return null;
   try {
-    return parts.slice(headerLen).map((h) => parseInt(h, 16));
+    const bytes = parts.slice(headerLen).map((h) => parseInt(h, 16));
+    // Paranoia: the regex already filters to hex chars, but NaN here would
+    // silently corrupt PID calculations, so drop any non-finite values.
+    return bytes.every(Number.isFinite) ? bytes : null;
   } catch {
     return null;
   }

@@ -350,7 +350,12 @@ function buildSections(d: OBDData): VitalSection[] {
 
 export function VitalsScreen({ visible, onClose }: VitalsScreenProps) {
   const data = useOBDStore();
-  const sections = buildSections(data);
+  // Skip the expensive section-build while the modal is hidden — OBD poll ticks
+  // arrive every ~250 ms and rebuilding on every tick while off-screen is waste.
+  const sections = React.useMemo(
+    () => (visible ? buildSections(data) : []),
+    [visible, data],
+  );
   const isLive = data.state === 'ready';
 
   return (

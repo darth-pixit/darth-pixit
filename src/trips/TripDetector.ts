@@ -69,11 +69,14 @@ export class TripDetector {
         break;
 
       case 'arming':
+        // Collect samples during arming so the 8-second confirmation window
+        // is included in distKm / avgSpeedKmH — not just in durationSec.
+        this.samples.push({ ts: now, speed: spd, fuelRateLPerH: data.fuelRateLPerH, engineLoadPct: data.engineLoadPct });
         if (spd < MOTION_SPEED) {
           this.phase = 'idle';
+          this.samples = [];  // abort — discard any arming samples
         } else if (now - this.phaseAt >= MOTION_HOLD_MS) {
           this.tripStart = this.phaseAt;
-          this.samples = [];
           this.phase = 'running';
           this.onActive?.(true, this.tripStart);
         }
