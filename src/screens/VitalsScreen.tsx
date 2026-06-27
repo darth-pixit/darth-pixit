@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   View,
   Text,
@@ -350,7 +350,17 @@ function buildSections(d: OBDData): VitalSection[] {
 
 export function VitalsScreen({ visible, onClose }: VitalsScreenProps) {
   const data = useOBDStore();
-  const sections = buildSections(data);
+  // Memoize so all section/row arrays are only rebuilt when a vitals field
+  // actually changes, not on every Zustand update (e.g. debugLog flushes).
+  const sections = useMemo(() => buildSections(data), [
+    data.milOn, data.dtcCount, data.coolantC, data.oilTempC, data.batteryVolts,
+    data.seatbeltStatus, data.tpmsFLKpa, data.tpmsFRKpa, data.tpmsRLKpa, data.tpmsRRKpa,
+    data.speedKmH, data.rpm, data.throttlePosPct, data.engineLoadPct, data.fuelLevelPct,
+    data.fuelRateLPerH, data.fuelCalcMethod, data.iatC, data.ambientTempC, data.mafGPerS,
+    data.mapKPa, data.fuelPressureKPa, data.shortFuelTrim1Pct, data.longFuelTrim1Pct,
+    data.timingAdvanceDeg, data.absoluteLoadPct, data.baroPressureKPa, data.engineRunTimeSec,
+    data.distanceSinceClearedKm, data.timeSinceClearedMin, data.distanceMilOnKm, data.timeMilOnMin,
+  ]);
   const isLive = data.state === 'ready';
 
   return (

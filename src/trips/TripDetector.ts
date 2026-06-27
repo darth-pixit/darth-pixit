@@ -108,7 +108,8 @@ export class TripDetector {
     if (s.length < 5) return null;
 
     const endTime = s[s.length - 1].ts;
-    let maxSpeed = 0, totalSpeed = 0, distKm = 0, fuelL = 0;
+    const durationSec = (endTime - this.tripStart) / 1000;
+    let maxSpeed = 0, distKm = 0, fuelL = 0;
     let ecoTicks = 0, modTicks = 0, pushTicks = 0;
 
     for (let i = 0; i < s.length; i++) {
@@ -116,7 +117,6 @@ export class TripDetector {
       const { speed, fuelRateLPerH, engineLoadPct } = s[i];
 
       maxSpeed = Math.max(maxSpeed, speed);
-      totalSpeed += speed;
       distKm += speed * (dtSec / 3600);
 
       if (fuelRateLPerH !== null) fuelL += fuelRateLPerH * (dtSec / 3600);
@@ -127,19 +127,48 @@ export class TripDetector {
       else pushTicks++;
     }
 
+    // Time-weighted average: distance / duration (not arithmetic mean of samples,
+    // which would be skewed when polling intervals vary during reconnects).
+    const avgSpeedKmH = durationSec > 0 ? Math.round((distKm / durationSec) * 3600) : 0;
+
     const total = ecoTicks + modTicks + pushTicks;
+    const [ecoP, modP, pushP] = splitToHundred(ecoTicks, modTicks, pushTicks, total);
     return {
       id: String(this.tripStart),
       startTime: this.tripStart,
       endTime,
-      durationSec: (endTime - this.tripStart) / 1000,
+      durationSec,
       maxSpeedKmH: Math.round(maxSpeed),
-      avgSpeedKmH: Math.round(totalSpeed / s.length),
+      avgSpeedKmH,
       distanceKm: Math.round(distKm * 10) / 10,
       totalFuelL: Math.round(fuelL * 100) / 100,
-      ecoTimePct: total ? Math.round((ecoTicks / total) * 100) : 0,
-      modTimePct: total ? Math.round((modTicks / total) * 100) : 0,
-      pushTimePct: total ? Math.round((pushTicks / total) * 100) : 0,
+      ecoTimePct: ecoP,
+      modTimePct: modP,
+      pushTimePct: pushP,
     };
   }
+}
+
+/**
+ * Distribute three tick counts as integer percentages that sum exactly to 100.
+ * Uses the largest-remainder method to decide which bucket gets the rounding
+ * remainder — three independent Math.round() calls can sum to 99 or 101.
+ */
+function splitToHundred(a: number, b: number, c: number, total: number): [number, number, number] {
+  if (total === 0) return [0, 0, 0];
+  const rawA = (a / total) * 100;
+  const rawB = (b / total) * 100;
+  const rawC = (c / total) * 100;
+  const flA = Math.floor(rawA);
+  const flB = Math.floor(rawB);
+  const flC = Math.floor(rawC);
+  const remainder = 100 - flA - flB - flC;
+  const fracs: [number, number][] = [
+    [rawA - flA, 0],
+    [rawB - flB, 1],
+    [rawC - flC, 2],
+  ].sort((x, y) => y[0] - x[0]);
+  const result: [number, number, number] = [flA, flB, flC];
+  for (let i = 0; i < remainder; i++) result[fracs[i][1]]++;
+  return result;
 }

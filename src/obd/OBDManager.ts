@@ -225,8 +225,8 @@ export class OBDManager {
     console.log('[OBD]', line);
     this.logBuf.push(line);
     if (this.logBuf.length > 80) this.logBuf.splice(0, this.logBuf.length - 80);
-    this.data = { ...this.data, debugLog: [...this.logBuf] };
-    this.onUpdate?.(this.data);
+    // Don't emit here — the next emit()/emitCurrent() picks up logBuf.
+    // Emitting on every log line would cause ~16+ Zustand re-renders/sec during polling.
   }
 
   setUpdateHandler(fn: (data: OBDData) => void) {
@@ -857,8 +857,9 @@ export class OBDManager {
 
   private emitCurrent() {
     // Spread to a new object so Zustand's Object.is guard always sees a fresh
-    // reference and triggers re-renders, regardless of whether log() ran first.
-    this.data = { ...this.data };
+    // reference and triggers re-renders. Also flush any log lines accumulated
+    // since the last emit (log() itself no longer triggers updates).
+    this.data = { ...this.data, debugLog: [...this.logBuf] };
     this.onUpdate?.(this.data);
   }
 }
@@ -900,11 +901,10 @@ function parseHexResponse(raw: string, headerLen = 2): number[] | null {
     if (m) parts = m;
   }
   if (parts.length <= headerLen) return null;
-  try {
-    return parts.slice(headerLen).map((h) => parseInt(h, 16));
-  } catch {
-    return null;
-  }
+  const bytes = parts.slice(headerLen).map((h) => parseInt(h, 16));
+  // parseInt never throws — it returns NaN for bad input. Guard here so
+  // callers never receive NaN byte values that would silently propagate to the UI.
+  return bytes.some(isNaN) ? null : bytes;
 }
 
 function sleep(ms: number) {

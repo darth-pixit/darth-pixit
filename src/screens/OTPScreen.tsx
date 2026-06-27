@@ -35,6 +35,9 @@ export function OTPScreen({ confirmation, phone, onBack }: Props) {
   const [loading, setLoading] = useState(false);
   const [resending, setResending] = useState(false);
   const inputRefs = useRef<Array<TextInput | null>>(Array(CODE_LENGTH).fill(null));
+  // Ref guard prevents a second concurrent verify if handleChange fires twice
+  // before setLoading(true) has caused a re-render (e.g. SMS autofill + user tap).
+  const verifyingRef = useRef(false);
 
   useEffect(() => {
     // Auto-focus first box on mount
@@ -78,7 +81,8 @@ export function OTPScreen({ confirmation, phone, onBack }: Props) {
   };
 
   const handleVerify = async (code: string) => {
-    if (loading) return;
+    if (verifyingRef.current) return;
+    verifyingRef.current = true;
     setLoading(true);
     try {
       await confirmOTP(activeConfirmation.current, code);
@@ -89,6 +93,7 @@ export function OTPScreen({ confirmation, phone, onBack }: Props) {
       setTimeout(() => inputRefs.current[0]?.focus(), 50);
     } finally {
       setLoading(false);
+      verifyingRef.current = false;
     }
   };
 

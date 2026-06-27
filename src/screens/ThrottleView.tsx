@@ -53,9 +53,9 @@ function lerpHex(a: string, b: string, t: number): string {
   const bb = parseInt(b.slice(5, 7), 16);
   const r = Math.round(ar + (br - ar) * t);
   const g = Math.round(ag + (bg - ag) * t);
-  const c = Math.round(ab + (bb - ab) * t);
+  const blue = Math.round(ab + (bb - ab) * t);
   const hex = (n: number) => n.toString(16).padStart(2, '0');
-  return `#${hex(r)}${hex(g)}${hex(c)}`;
+  return `#${hex(r)}${hex(g)}${hex(blue)}`;
 }
 
 const BG_STRIP_COLORS: string[] = Array.from({ length: GRADIENT_STRIPS }, (_, i) => {
@@ -301,6 +301,11 @@ export function ThrottleView() {
 
   const hasLiveData = isDemoMode || state === 'ready';
 
+  // True when the OBD session is fully gone — not just a brief reconnect.
+  // 'reconnecting' keeps the accumulators alive; only 'idle' and 'error'
+  // mean the driver has explicitly stopped or the session is unrecoverable.
+  const obdSessionEnded = !isDemoMode && (state === 'idle' || state === 'error');
+
   // Live instantaneous km/L derived directly from store values.
   const liveKmL = useMemo(() => {
     if (!hasLiveData) return null;
@@ -315,9 +320,10 @@ export function ThrottleView() {
     return null;
   }, [hasLiveData, isDemoMode, demoThrottle, fuelRateLPerH, speedKmH]);
 
-  // Reset accumulators when session ends or demo mode toggles.
+  // Reset accumulators when the OBD session is truly over (idle/error),
+  // NOT on every reconnect — brief reconnects should not wipe the trip average.
   useEffect(() => {
-    if (!hasLiveData) {
+    if (obdSessionEnded) {
       tripFuelRef.current = 0;
       tripDistRef.current = 0;
       binFuelRef.current = Array(BIN_COUNT).fill(0);
@@ -325,7 +331,7 @@ export function ThrottleView() {
       setTripAvgKmL(null);
       setBinAvgs(Array(BIN_COUNT).fill(null));
     }
-  }, [hasLiveData]);
+  }, [obdSessionEnded]);
 
   useEffect(() => {
     tripFuelRef.current = 0;
