@@ -885,11 +885,26 @@ function isEcuUnreachable(resp: string): boolean {
  *   3 = Mode 22 ("62 XX XX ...") — extended diagnostics (seatbelt, TPMS)
  */
 function parseHexResponse(raw: string, headerLen = 2): number[] | null {
-  // Strip transient ELM327 status lines so they don't get parsed as hex.
+  // Strip transient ELM327 status lines AND all known error responses so that
+  // error strings whose text happens to contain hex chars (A–F) don't get
+  // misinterpreted as data bytes.  e.g. "UNABLE TO CONNECT" → "ABE CE C" →
+  // would otherwise produce [12] as a data byte.
+  const ELM_ERROR_PATTERNS = [
+    /^SEARCHING/i,
+    /^BUS /i,
+    /^UNABLE/i,
+    /^NO DATA/i,
+    /^CAN ERROR/i,
+    /^STOPPED/i,
+    /^BUFFER FULL/i,
+    /^ERROR/i,
+    /^FB ERROR/i,
+    /^\?$/,
+  ];
   const cleaned = raw
     .split(/[\r\n]+/)
     .map((l) => l.trim())
-    .filter((l) => l && !/^SEARCHING/i.test(l) && !/^BUS /i.test(l))
+    .filter((l) => l && !ELM_ERROR_PATTERNS.some((re) => re.test(l)))
     .join(' ');
   const hexOnly = cleaned.replace(/[^0-9A-Fa-f\s]/g, '').trim();
 

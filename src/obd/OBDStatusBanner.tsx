@@ -56,8 +56,10 @@ export function OBDStatusBanner() {
             </TouchableOpacity>
           </View>
           <ScrollView style={styles.logScroll}>
-            {debugLog.map((line, i) => (
-              <Text key={i} style={styles.logLine} selectable>
+            {debugLog.map((line) => (
+              // Use the timestamp prefix as the key (first 16 chars: "[HH:MM:SS.mmm] ")
+              // so React tracks entries correctly when the ring buffer prunes old lines.
+              <Text key={line.slice(0, 16)} style={styles.logLine} selectable>
                 {line}
               </Text>
             ))}
