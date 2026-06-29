@@ -108,7 +108,8 @@ export class TripDetector {
     if (s.length < 5) return null;
 
     const endTime = s[s.length - 1].ts;
-    let maxSpeed = 0, totalSpeed = 0, distKm = 0, fuelL = 0;
+    const durationSec = (endTime - this.tripStart) / 1000;
+    let maxSpeed = 0, distKm = 0, fuelL = 0;
     let ecoTicks = 0, modTicks = 0, pushTicks = 0;
 
     for (let i = 0; i < s.length; i++) {
@@ -116,7 +117,6 @@ export class TripDetector {
       const { speed, fuelRateLPerH, engineLoadPct } = s[i];
 
       maxSpeed = Math.max(maxSpeed, speed);
-      totalSpeed += speed;
       distKm += speed * (dtSec / 3600);
 
       if (fuelRateLPerH !== null) fuelL += fuelRateLPerH * (dtSec / 3600);
@@ -127,14 +127,19 @@ export class TripDetector {
       else pushTicks++;
     }
 
+    // Time-weighted average: distance ÷ elapsed time. This is physically correct
+    // and handles non-uniform OBD polling intervals and the 90-second drain window
+    // at trip end without artificially dragging down the displayed speed.
+    const avgSpeed = durationSec > 0 ? (distKm / durationSec) * 3600 : 0;
+
     const total = ecoTicks + modTicks + pushTicks;
     return {
       id: String(this.tripStart),
       startTime: this.tripStart,
       endTime,
-      durationSec: (endTime - this.tripStart) / 1000,
+      durationSec,
       maxSpeedKmH: Math.round(maxSpeed),
-      avgSpeedKmH: Math.round(totalSpeed / s.length),
+      avgSpeedKmH: Math.round(avgSpeed),
       distanceKm: Math.round(distKm * 10) / 10,
       totalFuelL: Math.round(fuelL * 100) / 100,
       ecoTimePct: total ? Math.round((ecoTicks / total) * 100) : 0,
