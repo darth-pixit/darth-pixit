@@ -491,11 +491,12 @@ export class OBDManager {
       return;
     }
 
-    // One-shot extended PID queries — must complete before pollLoop starts because
-    // both functions call send(), which shares a single responseResolve slot.
-    // Timeouts inside probeExtendedPIDs are short (1.5 s each), so the total
-    // delay is bounded (~10 s worst-case on a vehicle with all PIDs unsupported).
-    await this.probeExtendedPIDs();
+    // One-shot extended PID queries — only on first connection, not on reconnects.
+    // Seatbelt and TPMS don't change during a session, so re-probing on every
+    // reconnect would add up to ~10 s of extra delay before getting back to 'ready'.
+    if (this.reconnectAttempt === 0) {
+      await this.probeExtendedPIDs();
+    }
 
     // stop() may have been called while probeExtendedPIDs() was timing out.
     // If so, bail — don't override the idle state or start a ghost poll loop.
@@ -836,6 +837,10 @@ export class OBDManager {
 
   private scheduleReconnect() {
     if (!this.active) return;
+    // A single BLE disconnect can fire both the onDisconnected callback and a
+    // write-failure error in pollLoop at nearly the same time. Guard so only
+    // the first caller schedules a timer and increments the counter.
+    if (this.reconnectTimer !== null) return;
     this.polling = false;
     this.reconnectAttempt++;
     if (this.reconnectAttempt > 8) {
