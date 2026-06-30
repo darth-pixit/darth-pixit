@@ -55,8 +55,13 @@ export class TripDetector {
 
   feed(data: OBDData): void {
     if (data.state !== 'ready') {
-      if (this.active) this.finish();
-      else this.phase = 'idle';
+      // Transient states (scanning / connecting / reconnecting) — pause sample
+      // collection but keep the trip alive. A brief BLE drop in a car should
+      // not discard all accumulated data. Only terminal states end the trip.
+      if (data.state === 'idle' || data.state === 'error') {
+        if (this.active) this.finish();
+        else this.phase = 'idle';
+      }
       return;
     }
 
@@ -128,6 +133,12 @@ export class TripDetector {
     }
 
     const total = ecoTicks + modTicks + pushTicks;
+    // Compute two percentages independently and derive the third as the
+    // remainder so the three values always sum to exactly 100. Push gets the
+    // leftover rounding error — the least-favourable zone absorbs any slip.
+    const ecoTimePct  = total ? Math.round((ecoTicks  / total) * 100) : 0;
+    const modTimePct  = total ? Math.round((modTicks  / total) * 100) : 0;
+    const pushTimePct = total ? 100 - ecoTimePct - modTimePct         : 0;
     return {
       id: String(this.tripStart),
       startTime: this.tripStart,
@@ -137,9 +148,9 @@ export class TripDetector {
       avgSpeedKmH: Math.round(totalSpeed / s.length),
       distanceKm: Math.round(distKm * 10) / 10,
       totalFuelL: Math.round(fuelL * 100) / 100,
-      ecoTimePct: total ? Math.round((ecoTicks / total) * 100) : 0,
-      modTimePct: total ? Math.round((modTicks / total) * 100) : 0,
-      pushTimePct: total ? Math.round((pushTicks / total) * 100) : 0,
+      ecoTimePct,
+      modTimePct,
+      pushTimePct,
     };
   }
 }
