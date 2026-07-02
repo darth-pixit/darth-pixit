@@ -108,7 +108,7 @@ export class TripDetector {
     if (s.length < 5) return null;
 
     const endTime = s[s.length - 1].ts;
-    let maxSpeed = 0, totalSpeed = 0, distKm = 0, fuelL = 0;
+    let maxSpeed = 0, totalSpeed = 0, motionTicks = 0, distKm = 0, fuelL = 0;
     let ecoTicks = 0, modTicks = 0, pushTicks = 0;
 
     for (let i = 0; i < s.length; i++) {
@@ -116,7 +116,12 @@ export class TripDetector {
       const { speed, fuelRateLPerH, engineLoadPct } = s[i];
 
       maxSpeed = Math.max(maxSpeed, speed);
-      totalSpeed += speed;
+      // Exclude draining-phase samples (speed ≤ STOP_SPEED) from the average
+      // so idling at a red light at trip end doesn't drag down the reported avg.
+      if (speed > STOP_SPEED) {
+        totalSpeed += speed;
+        motionTicks++;
+      }
       distKm += speed * (dtSec / 3600);
 
       if (fuelRateLPerH !== null) fuelL += fuelRateLPerH * (dtSec / 3600);
@@ -134,7 +139,7 @@ export class TripDetector {
       endTime,
       durationSec: (endTime - this.tripStart) / 1000,
       maxSpeedKmH: Math.round(maxSpeed),
-      avgSpeedKmH: Math.round(totalSpeed / s.length),
+      avgSpeedKmH: motionTicks > 0 ? Math.round(totalSpeed / motionTicks) : 0,
       distanceKm: Math.round(distKm * 10) / 10,
       totalFuelL: Math.round(fuelL * 100) / 100,
       ecoTimePct: total ? Math.round((ecoTicks / total) * 100) : 0,

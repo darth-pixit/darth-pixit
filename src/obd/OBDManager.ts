@@ -213,6 +213,7 @@ export class OBDManager {
   private reconnectAttempt = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private notifySubscription: { remove: () => void } | null = null;
+  private disconnectSubscription: { remove: () => void } | null = null;
   private cachedDeviceId: string | null = null;
   private vehicle: VehicleCfg | null = null;
   private onUpdate: ((data: OBDData) => void) | null = null;
@@ -250,6 +251,9 @@ export class OBDManager {
     this.responseResolve = null;
     this.rxBuffer = '';
 
+    // Cancel any in-flight BLE scan — stopDeviceScan() is a no-op if not scanning.
+    this.getBle().stopDeviceScan();
+
     if (this.reconnectTimer !== null) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -257,6 +261,8 @@ export class OBDManager {
 
     this.notifySubscription?.remove();
     this.notifySubscription = null;
+    this.disconnectSubscription?.remove();
+    this.disconnectSubscription = null;
 
     try {
       await this.device?.cancelConnection();
@@ -336,6 +342,7 @@ export class OBDManager {
     this.emit({ state: 'scanning' });
     this.log('scanning for OBD adapter (15s)');
     const found = await this.scan();
+    if (!this.active) return;
     if (!found) {
       this.emit({
         state: 'error',
@@ -455,7 +462,10 @@ export class OBDManager {
       }
     );
 
-    this.device.onDisconnected((err) => {
+    // Store the subscription so stop() can remove it and prevent stale
+    // callbacks from an old Device object triggering spurious reconnects.
+    this.disconnectSubscription?.remove();
+    this.disconnectSubscription = this.device.onDisconnected((err) => {
       this.log(`disconnected: ${err?.message ?? 'ok'}`);
       // Guard on `active`, not `polling`: if the adapter drops during the
       // init/probe phase (before pollLoop starts), `polling` is still false
@@ -497,9 +507,9 @@ export class OBDManager {
     // delay is bounded (~10 s worst-case on a vehicle with all PIDs unsupported).
     await this.probeExtendedPIDs();
 
-    // stop() may have been called while probeExtendedPIDs() was timing out.
-    // If so, bail — don't override the idle state or start a ghost poll loop.
-    if (!this.device) return;
+    // stop() may have been called while probeExtendedPIDs() was timing out,
+    // or onDisconnected may have fired. Bail in either case.
+    if (!this.active || !this.device) return;
 
     this.reconnectAttempt = 0;
     this.polling = true;
@@ -652,16 +662,15 @@ export class OBDManager {
       await this.doWrite(bytes);
     } catch (e: any) {
       // Some adapters advertise both write modes but only one actually works.
-      // Flip and retry once before surfacing the error.
-      this.log(`write failed (${this.writeWithResponse ? 'withResp' : 'noResp'}): ${e?.message ?? e}; retrying other mode`);
+      // Flip the mode for all future writes, but do NOT retry this command:
+      // if the write appeared to fail after delivery (e.g. late ACK), the
+      // adapter is already computing a response. Re-sending would deliver the
+      // command twice and corrupt the rx stream for the next call.
+      this.log(`write failed (${this.writeWithResponse ? 'withResp' : 'noResp'}): ${e?.message ?? e}; switching write mode for future writes`);
       this.writeWithResponse = !this.writeWithResponse;
-      try {
-        await this.doWrite(bytes);
-      } catch (e2: any) {
-        clearTimeout(t);
-        this.responseResolve = null;
-        throw e2;
-      }
+      clearTimeout(t);
+      this.responseResolve = null;
+      throw e;
     }
 
     return responsePromise;
@@ -836,6 +845,9 @@ export class OBDManager {
 
   private scheduleReconnect() {
     if (!this.active) return;
+    // Prevent double-scheduling: onDisconnected and pollLoop's catch can both
+    // call scheduleReconnect() for the same disconnect. Only the first one wins.
+    if (this.reconnectTimer !== null) return;
     this.polling = false;
     this.reconnectAttempt++;
     if (this.reconnectAttempt > 8) {

@@ -30,6 +30,8 @@ export function DriverScoreScreen({ visible, onClose }: Props) {
     live.status,
   ]);
 
+  if (!view) return null;
+
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose} presentationStyle="fullScreen">
       <SafeAreaView style={styles.safe}>
@@ -89,7 +91,7 @@ interface ScreenView {
   trips: TripRecord[];
 }
 
-function buildView(live: ReturnType<typeof useSafetyStore.getState>): ScreenView {
+function buildView(live: ReturnType<typeof useSafetyStore.getState>): ScreenView | null {
   const hasReal =
     live.liveScore != null ||
     live.events.length > 0 ||
@@ -116,6 +118,7 @@ function buildView(live: ReturnType<typeof useSafetyStore.getState>): ScreenView
   // Demo fallback — gives the screen something to show before any real trip.
   const demo = selfDemoDriver();
   const trip = demo.trips[0];
+  if (!trip) return null;
   const alerts = [
     ...trip.events.map(alertFromEvent),
     ...demo.wearSignals.map(alertFromWear),

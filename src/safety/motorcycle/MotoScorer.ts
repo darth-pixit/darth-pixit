@@ -166,7 +166,7 @@ export class MotoScorer {
       weights.speeding     * speeding.score +
       weights.distracted   * distracted.score;
 
-    if (useDelivery && swerving) {
+    if (useDelivery && swerving && !crashed) {
       composite += (weights as typeof DELIVERY_WEIGHTS).swerving * swerving.score;
     }
 

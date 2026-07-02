@@ -114,6 +114,7 @@ export class GPSKalmanFilter {
     this.north = null;
     this.east = null;
     this.refLat = 0;
+    this.refLng_ = null;
     this.lastT = 0;
     this.firstT = 0;
   }
@@ -145,7 +146,7 @@ export class GPSKalmanFilter {
     if (!rejected) {
       // Convert the measurement to a metres-offset from the reference latitude.
       const measN = (p.lat - this.refLat) * METRES_PER_DEG_LAT;
-      const measE = (p.lng - (this.refLat === 0 ? p.lng : this.getRefLng(p.lng))) * metresPerDegLng(this.refLat);
+      const measE = (p.lng - this.getRefLng(p.lng)) * metresPerDegLng(this.refLat);
 
       // Measurement noise is derived from the reported horizontal accuracy.
       // GPS "accuracy" is a 1-sigma estimate; we square to get variance.
