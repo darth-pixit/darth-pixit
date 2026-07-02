@@ -26,6 +26,7 @@ export function PhoneScreen({ onConfirmation }: Props) {
   const [loading, setLoading] = useState(false);
 
   const handleSend = async () => {
+    if (loading) return;
     const trimmed = phone.trim();
     const formatted = trimmed.startsWith('+') ? trimmed : `+${trimmed}`;
     if (formatted.length < 8) {

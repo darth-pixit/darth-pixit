@@ -336,12 +336,16 @@ function buildSections(d: OBDData): VitalSection[] {
           label: 'Distance With MIL On',
           value: fmt(d.distanceMilOnKm, 0),
           unit: 'km',
-          severity: (d.distanceMilOnKm ?? 0) > 0 ? 'warn' : 'good',
+          severity: d.distanceMilOnKm !== null
+            ? (d.distanceMilOnKm > 0 ? 'warn' : 'good')
+            : undefined,
         },
         {
           label: 'Time With MIL On',
           value: fmtMinutes(d.timeMilOnMin),
-          severity: (d.timeMilOnMin ?? 0) > 0 ? 'warn' : 'good',
+          severity: d.timeMilOnMin !== null
+            ? (d.timeMilOnMin > 0 ? 'warn' : 'good')
+            : undefined,
         },
       ],
     },

@@ -238,13 +238,35 @@ export class EventDetector {
   /**
    * Close all open events (trip ending, etc.). Useful so a trip doesn't
    * end with an unfinished event still "open" in memory.
+   *
+   * Minimum-duration gates are enforced here too — an event that never
+   * exceeded the threshold long enough should not score the driver just
+   * because the trip happened to end mid-event.
    */
   flush(t: number): void {
-    if (this.openAccel) { this.closeEvent(this.openAccel, t); this.openAccel = null; }
-    if (this.openBrake) { this.closeEvent(this.openBrake, t); this.openBrake = null; }
-    if (this.openCorner) { this.closeEvent(this.openCorner, t); this.openCorner = null; }
-    if (this.openOverspeed) { this.closeEvent(this.openOverspeed, t); this.openOverspeed = null; }
-    if (this.openDistracted) { this.closeEvent(this.openDistracted, t); this.openDistracted = null; }
+    const minDir = this.cfg.minEventDurationS * 1000;
+    if (this.openAccel) {
+      if (this.openAccel.lastOverT - this.openAccel.startedAt >= minDir) this.closeEvent(this.openAccel, t);
+      this.openAccel = null;
+    }
+    if (this.openBrake) {
+      if (this.openBrake.lastOverT - this.openBrake.startedAt >= minDir) this.closeEvent(this.openBrake, t);
+      this.openBrake = null;
+    }
+    if (this.openCorner) {
+      if (this.openCorner.lastOverT - this.openCorner.startedAt >= minDir) this.closeEvent(this.openCorner, t);
+      this.openCorner = null;
+    }
+    if (this.openOverspeed) {
+      const minSpd = this.cfg.minOverspeedDurationS * 1000;
+      if (this.openOverspeed.lastOverT - this.openOverspeed.startedAt >= minSpd) this.closeEvent(this.openOverspeed, t);
+      this.openOverspeed = null;
+    }
+    if (this.openDistracted) {
+      const minDis = this.cfg.distractedMinDurationS * 1000;
+      if (this.openDistracted.lastOverT - this.openDistracted.startedAt >= minDis) this.closeEvent(this.openDistracted, t);
+      this.openDistracted = null;
+    }
   }
 
   reset(): void {
@@ -308,11 +330,9 @@ export class EventDetector {
     const absoluteLimit = this.cfg.absoluteSpeedLimitKmH;
     const grace = this.cfg.overspeedBufferKmH;
 
-    let effectiveLimit = absoluteLimit;
+    let effectiveLimit = absoluteLimit + grace;
     if (zoneLimit !== null && zoneLimit + grace < effectiveLimit) {
       effectiveLimit = zoneLimit + grace;
-    } else {
-      effectiveLimit = absoluteLimit + grace;
     }
 
     const excess = speedKmH - effectiveLimit;

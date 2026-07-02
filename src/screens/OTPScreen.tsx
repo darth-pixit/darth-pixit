@@ -35,6 +35,9 @@ export function OTPScreen({ confirmation, phone, onBack }: Props) {
   const [loading, setLoading] = useState(false);
   const [resending, setResending] = useState(false);
   const inputRefs = useRef<Array<TextInput | null>>(Array(CODE_LENGTH).fill(null));
+  // Use a ref (not state) to gate concurrent auto-fill calls: two handleChange
+  // calls firing in the same React batch both see loading===false in state.
+  const verifyInFlight = useRef(false);
 
   useEffect(() => {
     // Auto-focus first box on mount
@@ -78,16 +81,18 @@ export function OTPScreen({ confirmation, phone, onBack }: Props) {
   };
 
   const handleVerify = async (code: string) => {
-    if (loading) return;
+    if (verifyInFlight.current) return;
+    verifyInFlight.current = true;
     setLoading(true);
     try {
       await confirmOTP(activeConfirmation.current, code);
       // onAuthStateChanged in AuthContext will update user → RootNavigator switches screens
     } catch (e: any) {
-      Alert.alert('Invalid code', e?.message ?? 'The code you entered is incorrect. Please try again.');
+      Alert.alert('Error', authErrorToMessage(e, 'The code you entered is incorrect. Please try again.'));
       setDigits(Array(CODE_LENGTH).fill(''));
       setTimeout(() => inputRefs.current[0]?.focus(), 50);
     } finally {
+      verifyInFlight.current = false;
       setLoading(false);
     }
   };

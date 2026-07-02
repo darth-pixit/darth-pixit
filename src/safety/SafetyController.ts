@@ -32,11 +32,15 @@ let enginePromise: Promise<SafetyEngine> | null = null;
 
 export function initSafetyEngine(): Promise<SafetyEngine> {
   if (!enginePromise) {
-    enginePromise = SafetyEngine.create(new AsyncStorageKV()).then((engine) => {
+    const attempt = SafetyEngine.create(new AsyncStorageKV()).then((engine) => {
       engine.bindAppState(AppState);
       bindOBDStore(engine);
       return engine;
     });
+    enginePromise = attempt;
+    // Clear the cached promise on failure so a subsequent call can retry rather
+    // than returning the same rejected promise forever.
+    attempt.catch(() => { enginePromise = null; });
   }
   return enginePromise;
 }
@@ -61,6 +65,15 @@ function bindOBDStore(engine: SafetyEngine): void {
       tripStarted = false;
     }
   });
+
+  // Guard against the race where the OBD adapter is already in 'ready' state
+  // at the moment this binding runs (e.g. auto-connect is faster than
+  // AsyncStorage init). The subscription above only fires on future transitions.
+  const initialState = useOBDStore.getState().state;
+  if (initialState === 'ready' && !tripStarted) {
+    engine.startTrip();
+    tripStarted = true;
+  }
 
   // Wire the lifecycle unsubscribe into the engine so engine.dispose() also
   // tears down this subscription. SafetyEngine.dispose() calls each fn in

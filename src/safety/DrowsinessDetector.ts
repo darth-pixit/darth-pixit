@@ -63,7 +63,8 @@ export type DrowsinessListener = (signal: DrowsinessSignal) => void;
 /** Samples collected for one statistical window. */
 interface Window {
   startT: number;
-  samples: number[]; // angular velocity magnitude values
+  samples: number[];    // angular velocity magnitude values
+  timestamps: number[]; // parallel array of sample.t values for time-based eviction
 }
 
 export class DrowsinessDetector {
@@ -72,12 +73,13 @@ export class DrowsinessDetector {
 
   /** Calibration: collect samples during NORMAL early-trip driving. */
   private calibrationSamples: number[] = [];
+  private calibrationTimestamps: number[] = [];
   private calibrationStart = 0;
   private calibrationComplete = false;
   private baselineVariance = 0;
 
   /** Rolling window for current variance computation (60 s). */
-  private window: Window = { startT: 0, samples: [] };
+  private window: Window = { startT: 0, samples: [], timestamps: [] };
   private readonly WINDOW_MS = 60_000;
 
   /** Time of first high-variance observation (for sustained-duration check). */
@@ -117,12 +119,17 @@ export class DrowsinessDetector {
     if (!this.calibrationComplete) {
       if (this.calibrationStart === 0) this.calibrationStart = sample.t;
       this.calibrationSamples.push(mag);
+      this.calibrationTimestamps.push(sample.t);
       if (sample.t - this.calibrationStart >= calibMinMs) {
         this.baselineVariance = sampleVariance(this.calibrationSamples);
         this.calibrationComplete = true;
         // Pre-fill the rolling window with calibration samples so we
         // have a full 60 s of history right after calibration.
-        this.window = { startT: this.calibrationStart, samples: [...this.calibrationSamples] };
+        this.window = {
+          startT: this.calibrationStart,
+          samples: [...this.calibrationSamples],
+          timestamps: [...this.calibrationTimestamps],
+        };
       }
       return;
     }
@@ -130,11 +137,20 @@ export class DrowsinessDetector {
     // Rolling window update
     if (this.window.startT === 0) this.window.startT = sample.t;
     this.window.samples.push(mag);
-    // Evict samples older than WINDOW_MS.
-    const cutoffIndex = this.window.samples.length -
-      Math.round((this.WINDOW_MS / 1000) * 60); // approximate at 60 Hz
-    if (cutoffIndex > 0) {
-      this.window.samples = this.window.samples.slice(cutoffIndex);
+    this.window.timestamps.push(sample.t);
+    // Evict samples older than WINDOW_MS using timestamps, not a fixed
+    // count — a count-based cutoff assumes a fixed sample rate (the old
+    // code assumed 60 Hz) and silently shrinks or expands the window at
+    // other rates.
+    const oldestAllowed = sample.t - this.WINDOW_MS;
+    let evictCount = 0;
+    while (evictCount < this.window.timestamps.length &&
+           this.window.timestamps[evictCount] < oldestAllowed) {
+      evictCount++;
+    }
+    if (evictCount > 0) {
+      this.window.samples = this.window.samples.slice(evictCount);
+      this.window.timestamps = this.window.timestamps.slice(evictCount);
     }
 
     if (this.window.samples.length < 60) return; // need at least 1 s of data

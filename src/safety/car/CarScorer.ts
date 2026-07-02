@@ -284,7 +284,9 @@ export class CarScorer {
       }
       case 'lane_change': {
         base = 0.50;
-        const peak = numMeta(ev, 'peakLatMs2') ?? this.cfg.laneChangePeakLatMs2;
+        // lane_change events store peak lateral accel in ev.peak (set by
+        // CarEventDetector); ev.meta has phase1/phase2 peaks but not 'peakLatMs2'.
+        const peak = ev.peak > 0 ? ev.peak : this.cfg.laneChangePeakLatMs2;
         base *= peak / this.cfg.laneChangePeakLatMs2;
         break;
       }
