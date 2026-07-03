@@ -128,6 +128,12 @@ export class TripDetector {
     }
 
     const total = ecoTicks + modTicks + pushTicks;
+    // Round eco and mod first, then derive push as the remainder so the three
+    // values always sum to exactly 100. Independent Math.round calls can
+    // produce 99 or 101, which breaks the flex-based trip bar in the UI.
+    const ecoPct  = total ? Math.round((ecoTicks / total) * 100) : 0;
+    const modPct  = total ? Math.round((modTicks / total) * 100) : 0;
+    const pushPct = total ? 100 - ecoPct - modPct : 0;
     return {
       id: String(this.tripStart),
       startTime: this.tripStart,
@@ -137,9 +143,9 @@ export class TripDetector {
       avgSpeedKmH: Math.round(totalSpeed / s.length),
       distanceKm: Math.round(distKm * 10) / 10,
       totalFuelL: Math.round(fuelL * 100) / 100,
-      ecoTimePct: total ? Math.round((ecoTicks / total) * 100) : 0,
-      modTimePct: total ? Math.round((modTicks / total) * 100) : 0,
-      pushTimePct: total ? Math.round((pushTicks / total) * 100) : 0,
+      ecoTimePct: ecoPct,
+      modTimePct: modPct,
+      pushTimePct: pushPct,
     };
   }
 }
