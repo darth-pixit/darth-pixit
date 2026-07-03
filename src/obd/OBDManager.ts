@@ -213,6 +213,7 @@ export class OBDManager {
   private reconnectAttempt = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private notifySubscription: { remove: () => void } | null = null;
+  private disconnectSubscription: { remove: () => void } | null = null;
   private cachedDeviceId: string | null = null;
   private vehicle: VehicleCfg | null = null;
   private onUpdate: ((data: OBDData) => void) | null = null;
@@ -226,7 +227,10 @@ export class OBDManager {
     this.logBuf.push(line);
     if (this.logBuf.length > 80) this.logBuf.splice(0, this.logBuf.length - 80);
     this.data = { ...this.data, debugLog: [...this.logBuf] };
-    this.onUpdate?.(this.data);
+    // Don't push log-only updates to Zustand after stop() — the idle emit in
+    // stop() is the authoritative final state, and stale send() timeouts that
+    // fire afterwards must not overwrite it.
+    if (this.active) this.onUpdate?.(this.data);
   }
 
   setUpdateHandler(fn: (data: OBDData) => void) {
@@ -234,6 +238,9 @@ export class OBDManager {
   }
 
   async start(vehicle: VehicleCfg) {
+    // Prevent concurrent starts. 'error' is the only non-idle terminal state
+    // where a fresh start is valid (the user tapped Retry).
+    if (this.data.state !== 'idle' && this.data.state !== 'error') return;
     this.active = true;
     this.vehicle = vehicle;
     this.reconnectAttempt = 0;
@@ -257,6 +264,9 @@ export class OBDManager {
 
     this.notifySubscription?.remove();
     this.notifySubscription = null;
+
+    this.disconnectSubscription?.remove();
+    this.disconnectSubscription = null;
 
     try {
       await this.device?.cancelConnection();
@@ -455,7 +465,12 @@ export class OBDManager {
       }
     );
 
-    this.device.onDisconnected((err) => {
+    // Remove any handler left over from a previous connection before
+    // registering a new one. Without this, every reconnect to the same
+    // physical device accumulates onDisconnected listeners, causing multiple
+    // scheduleReconnect() calls when the device eventually drops.
+    this.disconnectSubscription?.remove();
+    this.disconnectSubscription = this.device.onDisconnected((err) => {
       this.log(`disconnected: ${err?.message ?? 'ok'}`);
       // Guard on `active`, not `polling`: if the adapter drops during the
       // init/probe phase (before pollLoop starts), `polling` is still false
@@ -836,6 +851,9 @@ export class OBDManager {
 
   private scheduleReconnect() {
     if (!this.active) return;
+    // If a timer is already pending (e.g. the poll loop fired a BLE error and
+    // the onDisconnected callback also fired), don't stack a second one.
+    if (this.reconnectTimer !== null) return;
     this.polling = false;
     this.reconnectAttempt++;
     if (this.reconnectAttempt > 8) {
