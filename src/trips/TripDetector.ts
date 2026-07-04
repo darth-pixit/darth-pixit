@@ -72,7 +72,10 @@ export class TripDetector {
         if (spd < MOTION_SPEED) {
           this.phase = 'idle';
         } else if (now - this.phaseAt >= MOTION_HOLD_MS) {
-          this.tripStart = this.phaseAt;
+          // Use `now` (the moment the trip is confirmed), not `phaseAt`
+          // (the moment motion started 8s ago). Samples only exist from
+          // this point forward, so durationSec must be anchored here too.
+          this.tripStart = now;
           this.samples = [];
           this.phase = 'running';
           this.onActive?.(true, this.tripStart);
@@ -128,6 +131,11 @@ export class TripDetector {
     }
 
     const total = ecoTicks + modTicks + pushTicks;
+    // Derive the third bucket as the remainder so the three always sum to
+    // exactly 100 regardless of rounding in the first two.
+    const ecoTimePct  = total ? Math.round((ecoTicks  / total) * 100) : 0;
+    const modTimePct  = total ? Math.round((modTicks  / total) * 100) : 0;
+    const pushTimePct = total ? 100 - ecoTimePct - modTimePct : 0;
     return {
       id: String(this.tripStart),
       startTime: this.tripStart,
@@ -137,9 +145,9 @@ export class TripDetector {
       avgSpeedKmH: Math.round(totalSpeed / s.length),
       distanceKm: Math.round(distKm * 10) / 10,
       totalFuelL: Math.round(fuelL * 100) / 100,
-      ecoTimePct: total ? Math.round((ecoTicks / total) * 100) : 0,
-      modTimePct: total ? Math.round((modTicks / total) * 100) : 0,
-      pushTimePct: total ? Math.round((pushTicks / total) * 100) : 0,
+      ecoTimePct,
+      modTimePct,
+      pushTimePct,
     };
   }
 }
