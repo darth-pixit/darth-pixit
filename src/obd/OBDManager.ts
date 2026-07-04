@@ -234,6 +234,10 @@ export class OBDManager {
   }
 
   async start(vehicle: VehicleCfg) {
+    // Guard: don't start a second concurrent connection flow while one is already
+    // in progress. Allow restart when the previous run ended in an error state
+    // (so the "Retry" button works without requiring an explicit stop() first).
+    if (this.active && this.data.state !== 'error') return;
     this.active = true;
     this.vehicle = vehicle;
     this.reconnectAttempt = 0;
@@ -836,6 +840,12 @@ export class OBDManager {
 
   private scheduleReconnect() {
     if (!this.active) return;
+    // Guard: if a reconnect is already queued, don't schedule another one.
+    // onDisconnected and pollLoop's BLE-error handler can fire simultaneously
+    // on the same drop event — without this guard the attempt counter gets
+    // double-incremented and the previous timer leaks, firing a duplicate
+    // connect() call.
+    if (this.reconnectTimer !== null) return;
     this.polling = false;
     this.reconnectAttempt++;
     if (this.reconnectAttempt > 8) {
