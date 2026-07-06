@@ -836,6 +836,7 @@ export class OBDManager {
 
   private scheduleReconnect() {
     if (!this.active) return;
+    if (this.reconnectTimer !== null) return;
     this.polling = false;
     this.reconnectAttempt++;
     if (this.reconnectAttempt > 8) {

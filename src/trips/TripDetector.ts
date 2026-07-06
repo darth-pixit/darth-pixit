@@ -128,6 +128,8 @@ export class TripDetector {
     }
 
     const total = ecoTicks + modTicks + pushTicks;
+    const ecoTimePct = total ? Math.round((ecoTicks / total) * 100) : 0;
+    const modTimePct = total ? Math.round((modTicks / total) * 100) : 0;
     return {
       id: String(this.tripStart),
       startTime: this.tripStart,
@@ -137,9 +139,9 @@ export class TripDetector {
       avgSpeedKmH: Math.round(totalSpeed / s.length),
       distanceKm: Math.round(distKm * 10) / 10,
       totalFuelL: Math.round(fuelL * 100) / 100,
-      ecoTimePct: total ? Math.round((ecoTicks / total) * 100) : 0,
-      modTimePct: total ? Math.round((modTicks / total) * 100) : 0,
-      pushTimePct: total ? Math.round((pushTicks / total) * 100) : 0,
+      ecoTimePct,
+      modTimePct,
+      pushTimePct: total ? 100 - ecoTimePct - modTimePct : 0,
     };
   }
 }

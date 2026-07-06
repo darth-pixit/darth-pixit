@@ -417,8 +417,8 @@ export function ThrottleView() {
   const fillWidth = anim.interpolate({ inputRange: [0, 1], outputRange: [0, TRACK_W], extrapolate: 'clamp' });
   const thumbLeft = anim.interpolate({ inputRange: [0, 1], outputRange: [TRACK_W - THUMB_W, 0], extrapolate: 'clamp' });
   const fillColor = anim.interpolate({
-    inputRange: [0, ECO_LIMIT, MOD_LIMIT, 1],
-    outputRange: ['#22C55E', '#F59E0B', '#EF4444', '#EF4444'],
+    inputRange: [0, ECO_LIMIT, ECO_LIMIT + 0.001, MOD_LIMIT, MOD_LIMIT + 0.001, 1],
+    outputRange: ['#22C55E', '#22C55E', '#F59E0B', '#F59E0B', '#EF4444', '#EF4444'],
     extrapolate: 'clamp',
   });
   const badgeLeft = anim.interpolate({
