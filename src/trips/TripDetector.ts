@@ -41,6 +41,7 @@ export class TripDetector {
   private phase: Phase = 'idle';
   private phaseAt = 0;
   private tripStart = 0;
+  private drainStartedAt = 0;
   private samples: Sample[] = [];
   private onEnded: ((t: Trip) => void) | null = null;
   private onActive: ((active: boolean, start: number) => void) | null = null;
@@ -54,9 +55,14 @@ export class TripDetector {
   get tripStartTime(): number { return this.tripStart; }
 
   feed(data: OBDData): void {
+    // Transient states (reconnecting, connecting, scanning) are temporary — preserve
+    // trip state so a 1-second BLE blip doesn't destroy an active trip. Only end on
+    // truly terminal states where the OBD session is gone for good.
     if (data.state !== 'ready') {
-      if (this.active) this.finish();
-      else this.phase = 'idle';
+      if (data.state === 'idle' || data.state === 'error') {
+        if (this.active) this.finish();
+        else this.phase = 'idle';
+      }
       return;
     }
 
@@ -81,7 +87,7 @@ export class TripDetector {
 
       case 'running':
         this.samples.push({ ts: now, speed: spd, fuelRateLPerH: data.fuelRateLPerH, engineLoadPct: data.engineLoadPct });
-        if (spd <= STOP_SPEED) { this.phase = 'draining'; this.phaseAt = now; }
+        if (spd <= STOP_SPEED) { this.phase = 'draining'; this.phaseAt = now; this.drainStartedAt = now; }
         break;
 
       case 'draining':
@@ -99,6 +105,7 @@ export class TripDetector {
     const trip = this.build();
     this.phase = 'idle';
     this.samples = [];
+    this.drainStartedAt = 0;
     this.onActive?.(false, 0);
     if (trip) this.onEnded?.(trip);
   }
@@ -107,7 +114,10 @@ export class TripDetector {
     const s = this.samples;
     if (s.length < 5) return null;
 
-    const endTime = s[s.length - 1].ts;
+    // Use the moment the car stopped as trip end, not the last drain-hold sample
+    // (which can be up to STOP_HOLD_MS=90s later). Fall back to last sample when
+    // the trip ended for a non-drain reason (OBD disconnect mid-drive).
+    const endTime = this.drainStartedAt > 0 ? this.drainStartedAt : s[s.length - 1].ts;
     let maxSpeed = 0, totalSpeed = 0, distKm = 0, fuelL = 0;
     let ecoTicks = 0, modTicks = 0, pushTicks = 0;
 

@@ -206,6 +206,16 @@ export class OBDManager {
   private writeWithResponse = true;
   private rxBuffer = '';
   private responseResolve: ((s: string) => void) | null = null;
+  // Incremented on every connect() call. onConnected() captures it at entry and
+  // checks before starting pollLoop so a stale onConnected() from before a
+  // reconnect never starts a second concurrent loop.
+  private connGeneration = 0;
+  // sendTimer + requestId together ensure that: (a) a long-running send() timeout
+  // cannot fire during a later reconnected session and wipe an unrelated resolver,
+  // and (b) a late BLE notification from a timed-out command cannot resolve a
+  // subsequent send()'s promise with the wrong bytes.
+  private sendTimer: ReturnType<typeof setTimeout> | null = null;
+  private requestId = 0;
   private active = false;
   private polling = false;
   private lowPidIndex = 0;
@@ -247,6 +257,9 @@ export class OBDManager {
     this.active = false;
     this.log('stop()');
     this.polling = false;
+    this.connGeneration++;  // invalidate any running pollLoop
+    this.requestId++;       // invalidate any in-flight send() resolver
+    if (this.sendTimer !== null) { clearTimeout(this.sendTimer); this.sendTimer = null; }
     this.responseResolve = null;
     this.rxBuffer = '';
 
@@ -318,6 +331,7 @@ export class OBDManager {
   }
 
   private async connect() {
+    this.connGeneration++;
     if (!(await this.waitForPoweredOn())) return;
 
     if (this.cachedDeviceId) {
@@ -403,6 +417,11 @@ export class OBDManager {
   }
 
   private async onConnected() {
+    // Capture the generation at entry. If connect() is called again before this
+    // invocation reaches the pollLoop start (e.g. device drops mid-probe and the
+    // reconnect timer fires), the generation will differ and we bail out, preventing
+    // a second concurrent pollLoop from starting on the shared responseResolve slot.
+    const myGen = this.connGeneration;
     if (!this.device) return;
     this.log('connected; discovering services');
     await this.device.discoverAllServicesAndCharacteristics();
@@ -497,14 +516,16 @@ export class OBDManager {
     // delay is bounded (~10 s worst-case on a vehicle with all PIDs unsupported).
     await this.probeExtendedPIDs();
 
-    // stop() may have been called while probeExtendedPIDs() was timing out.
-    // If so, bail — don't override the idle state or start a ghost poll loop.
-    if (!this.device) return;
+    // Guard against two races:
+    // 1. stop() was called while probeExtendedPIDs() was timing out — device is null.
+    // 2. The device dropped mid-probe, reconnect fired, and a second onConnected()
+    //    already completed — connGeneration has advanced past myGen.
+    if (!this.device || this.connGeneration !== myGen) return;
 
     this.reconnectAttempt = 0;
     this.polling = true;
     this.emit({ state: 'ready', errorMsg: null });
-    this.pollLoop();
+    this.pollLoop(myGen);
   }
 
   /**
@@ -630,23 +651,36 @@ export class OBDManager {
     const bytes = Buffer.from(cmd + '\r').toString('base64');
     this.log(`> ${cmd}`);
 
-    // Register the resolver BEFORE writing so a fast response is never dropped.
+    // Mint a request ID for this call. The resolver and timeout handler both check
+    // it so: (a) a late BLE notification from a timed-out command cannot resolve a
+    // subsequent send()'s promise with the wrong bytes, and (b) a long-running
+    // timeout cannot fire during a later reconnected session and wipe an unrelated
+    // resolver. Cancel any previous pending timer first.
+    const myId = ++this.requestId;
+    if (this.sendTimer !== null) { clearTimeout(this.sendTimer); this.sendTimer = null; }
+
     let outerResolve!: (s: string) => void;
     let outerReject!: (e: Error) => void;
     const responsePromise = new Promise<string>((res, rej) => {
       outerResolve = res;
       outerReject = rej;
     });
-    const t = setTimeout(() => {
+
+    // Register the resolver BEFORE writing so a fast response is never dropped.
+    this.responseResolve = (resp) => {
+      if (this.requestId !== myId) return; // stale response for a timed-out/cancelled call
+      if (this.sendTimer !== null) { clearTimeout(this.sendTimer); this.sendTimer = null; }
+      this.responseResolve = null;
+      this.log(`< ${resp.replace(/\s+/g, ' ').slice(0, 140)}`);
+      outerResolve(resp);
+    };
+    this.sendTimer = setTimeout(() => {
+      this.sendTimer = null;
+      if (this.requestId !== myId) return; // already superseded by a later send()
       this.responseResolve = null;
       this.log(`timeout (${timeoutMs}ms) waiting for: ${cmd}`);
       outerReject(new Error('timeout'));
     }, timeoutMs);
-    this.responseResolve = (resp) => {
-      clearTimeout(t);
-      this.log(`< ${resp.replace(/\s+/g, ' ').slice(0, 140)}`);
-      outerResolve(resp);
-    };
 
     try {
       await this.doWrite(bytes);
@@ -658,7 +692,7 @@ export class OBDManager {
       try {
         await this.doWrite(bytes);
       } catch (e2: any) {
-        clearTimeout(t);
+        if (this.sendTimer !== null) { clearTimeout(this.sendTimer); this.sendTimer = null; }
         this.responseResolve = null;
         throw e2;
       }
@@ -683,8 +717,8 @@ export class OBDManager {
     }
   }
 
-  private async pollLoop() {
-    while (this.polling) {
+  private async pollLoop(gen: number) {
+    while (this.polling && this.connGeneration === gen) {
       try {
         // Emit after every high-priority PID so the UI updates as each value
         // arrives rather than waiting for a full round of 4 PIDs to complete.
@@ -703,7 +737,7 @@ export class OBDManager {
         // A BLE-level error (device disconnected, etc.) should trigger reconnect
         // immediately rather than waiting for the ATI keepalive checkpoint.
         // Plain PID timeouts are safe to skip.
-        if (this.polling && !e?.message?.includes('timeout')) {
+        if (this.polling && this.connGeneration === gen && !e?.message?.includes('timeout')) {
           this.log(`poll: BLE error, reconnecting — ${e.message}`);
           this.scheduleReconnect();
           return;
@@ -715,7 +749,7 @@ export class OBDManager {
         try {
           await this.send('ATI', 1500);
         } catch {
-          if (this.polling) {
+          if (this.polling && this.connGeneration === gen) {
             this.scheduleReconnect();
             return;
           }
@@ -728,6 +762,9 @@ export class OBDManager {
   private applyPID(pid: string, raw: string) {
     const bytes = parseHexResponse(raw);
     if (!bytes) return;
+    // Spread before mutating so log()'s earlier onUpdate call, which captured
+    // this.data by reference, does not see our field assignments retroactively.
+    this.data = { ...this.data };
     const [A, B] = bytes;
     switch (pid) {
       case '010C':
@@ -837,6 +874,11 @@ export class OBDManager {
   private scheduleReconnect() {
     if (!this.active) return;
     this.polling = false;
+    // Cancel any in-flight send() timeout so it doesn't fire later and wipe
+    // the new connection's resolver. Also invalidate the current resolver epoch.
+    if (this.sendTimer !== null) { clearTimeout(this.sendTimer); this.sendTimer = null; }
+    this.requestId++;
+    this.responseResolve = null;
     this.reconnectAttempt++;
     if (this.reconnectAttempt > 8) {
       this.emit({ state: 'error', errorMsg: 'Lost connection. Check the adapter.' });
