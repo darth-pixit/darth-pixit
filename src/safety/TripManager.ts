@@ -194,6 +194,12 @@ export class TripManager {
     this.fusion.reset();
     this.gps.reset();
     this.detector.reset();
+    // EventDetector.reset() clears open-event state but NOT cfg, so weather-adjusted
+    // thresholds from the previous trip survive into this one. Restore base values now.
+    this.detector.updateConfig({
+      hardBrakeThreshold: this.cfg.hardBrakeThreshold,
+      hardCornerThreshold: this.cfg.hardCornerThreshold,
+    });
     this.crash.reset();
     this.wearMonitor.reset();
     this.drowsiness.reset();
@@ -294,11 +300,11 @@ export class TripManager {
 
     // Trigger weather fetch at trip start (first clean GPS fix).
     if (!this.weatherSnapshot && this.cfg.enableWeatherAPI) {
+      const fetchTripId = this.tripId;
       this.weather.fetch(point.lat, point.lng, point.accuracyM)
         .then((snap) => {
-          if (snap) {
+          if (snap && this.tripId === fetchTripId && this.status === 'active') {
             this.weatherSnapshot = snap;
-            // Apply threshold factors to the detector immediately.
             this.applyWeatherToDetector(snap);
             this.pushSnapshot();
           }
