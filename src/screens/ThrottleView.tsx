@@ -53,9 +53,9 @@ function lerpHex(a: string, b: string, t: number): string {
   const bb = parseInt(b.slice(5, 7), 16);
   const r = Math.round(ar + (br - ar) * t);
   const g = Math.round(ag + (bg - ag) * t);
-  const c = Math.round(ab + (bb - ab) * t);
+  const b = Math.round(ab + (bb - ab) * t);
   const hex = (n: number) => n.toString(16).padStart(2, '0');
-  return `#${hex(r)}${hex(g)}${hex(c)}`;
+  return `#${hex(r)}${hex(g)}${hex(b)}`;
 }
 
 const BG_STRIP_COLORS: string[] = Array.from({ length: GRADIENT_STRIPS }, (_, i) => {

@@ -206,6 +206,7 @@ export class OBDManager {
   private writeWithResponse = true;
   private rxBuffer = '';
   private responseResolve: ((s: string) => void) | null = null;
+  private sendGen = 0;
   private active = false;
   private polling = false;
   private lowPidIndex = 0;
@@ -370,6 +371,9 @@ export class OBDManager {
       this.getBle().startDeviceScan(null, { allowDuplicates: false }, (err, device) => {
         if (err) {
           this.log(`scan error: ${err.message ?? err}`);
+          clearTimeout(timer);
+          this.getBle().stopDeviceScan();
+          resolve(null);
           return;
         }
         if (!device) return;
@@ -637,8 +641,10 @@ export class OBDManager {
       outerResolve = res;
       outerReject = rej;
     });
+    const gen = ++this.sendGen;
     const t = setTimeout(() => {
-      this.responseResolve = null;
+      // Only null the resolver if no newer send() has replaced it.
+      if (this.sendGen === gen) this.responseResolve = null;
       this.log(`timeout (${timeoutMs}ms) waiting for: ${cmd}`);
       outerReject(new Error('timeout'));
     }, timeoutMs);
@@ -727,7 +733,16 @@ export class OBDManager {
 
   private applyPID(pid: string, raw: string) {
     const bytes = parseHexResponse(raw);
-    if (!bytes) return;
+    if (!bytes) {
+      // ECU explicitly said it has no data for this PID. Clear high-frequency
+      // fields so stale readings don't silently feed the fuel calculation.
+      if (isEcuUnreachable(raw)) {
+        if (pid === '010C') this.data.rpm = null;
+        else if (pid === '010D') this.data.speedKmH = null;
+        else if (pid === '0110') this.data.mafGPerS = null;
+      }
+      return;
+    }
     const [A, B] = bytes;
     switch (pid) {
       case '010C':
