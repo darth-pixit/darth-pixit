@@ -255,6 +255,9 @@ export class OBDManager {
       this.reconnectTimer = null;
     }
 
+    // Stop any in-progress scan so the BLE radio isn't left running after stop().
+    try { this.ble?.stopDeviceScan(); } catch {}
+
     this.notifySubscription?.remove();
     this.notifySubscription = null;
 
@@ -497,11 +500,14 @@ export class OBDManager {
     // delay is bounded (~10 s worst-case on a vehicle with all PIDs unsupported).
     await this.probeExtendedPIDs();
 
-    // stop() may have been called while probeExtendedPIDs() was timing out.
-    // If so, bail — don't override the idle state or start a ghost poll loop.
-    if (!this.device) return;
+    // stop() may have been called while probeExtendedPIDs() was timing out
+    // (active → false), or the adapter disconnected mid-probe (reconnectTimer set).
+    // Both cases must bail rather than starting a ghost poll loop or overriding
+    // the reconnecting/idle state.
+    if (!this.device || !this.active || this.reconnectTimer !== null) return;
 
     this.reconnectAttempt = 0;
+    this.tickCount = 0;
     this.polling = true;
     this.emit({ state: 'ready', errorMsg: null });
     this.pollLoop();
