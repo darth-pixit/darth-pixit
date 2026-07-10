@@ -63,7 +63,6 @@ function score(
   };
 }
 
-const NOW = Date.now();
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
@@ -80,6 +79,7 @@ function mirroredAppDemoReadout(): DemoDriver['liveDemoReadout'] {
 }
 
 export function buildDemoFleet(): DemoDriver[] {
+  const NOW = Date.now();
   return [
     {
       id: 'demo-001',

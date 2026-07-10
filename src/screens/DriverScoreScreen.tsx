@@ -60,9 +60,13 @@ export function DriverScoreScreen({ visible, onClose }: Props) {
           </Section>
 
           <Section title="Driving categories" subtitle="0–100 per category, last trip">
-            {view.categories.map((c) => (
-              <CategoryBar key={c.label} label={c.label} value={c.score} />
-            ))}
+            {view.categories.length === 0 ? (
+              <Text style={styles.emptyText}>Trip too short to score — need at least 1 km.</Text>
+            ) : (
+              view.categories.map((c) => (
+                <CategoryBar key={c.label} label={c.label} value={c.score} />
+              ))
+            )}
           </Section>
 
           <Section title="Recent trips" subtitle="Newest first">
@@ -133,15 +137,7 @@ function buildView(live: ReturnType<typeof useSafetyStore.getState>): ScreenView
 }
 
 function scoreToCategories(s: SafetyScore | null | undefined): Array<{ label: string; score: number }> {
-  if (!s) {
-    return [
-      { label: 'Acceleration', score: 0 },
-      { label: 'Braking', score: 0 },
-      { label: 'Cornering', score: 0 },
-      { label: 'Speeding', score: 0 },
-      { label: 'Focus', score: 0 },
-    ];
-  }
+  if (!s) return [];
   return [
     { label: 'Acceleration', score: s.acceleration.score },
     { label: 'Braking', score: s.braking.score },
