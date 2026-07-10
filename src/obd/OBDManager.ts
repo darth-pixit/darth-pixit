@@ -900,11 +900,11 @@ function parseHexResponse(raw: string, headerLen = 2): number[] | null {
     if (m) parts = m;
   }
   if (parts.length <= headerLen) return null;
-  try {
-    return parts.slice(headerLen).map((h) => parseInt(h, 16));
-  } catch {
-    return null;
-  }
+  // parseInt never throws — it returns NaN for invalid input. Filter any NaN
+  // values before they propagate into sensor data and corrupt the UI.
+  const bytes = parts.slice(headerLen).map((h) => parseInt(h, 16));
+  if (bytes.some((b) => !Number.isFinite(b))) return null;
+  return bytes;
 }
 
 function sleep(ms: number) {
