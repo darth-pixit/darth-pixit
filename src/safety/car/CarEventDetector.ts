@@ -319,10 +319,15 @@ export class CarEventDetector {
       // Engine-braking filter: suppress if throttle ≈ 0% and grade > threshold.
       if (this.isEngineBraking(decel)) return;
 
-      // Normal-stop gate: gentle stop to zero is not flagged.
+      // Normal-stop gate: a gentle roll to zero is not flagged.
+      // Only drop an open event if its recorded peak never exceeded the
+      // normalStop threshold — otherwise the event was a real hard brake
+      // that happened to coast the last km/h to a stop.
       if (speedKmH <= this.cfg.normalStopEndSpeedKmH &&
           decel < this.cfg.normalStopPeakMs2) {
-        if (this.openBrake) this.openBrake = null;
+        if (this.openBrake && this.openBrake.peak < this.cfg.normalStopPeakMs2) {
+          this.openBrake = null;
+        }
         return;
       }
 

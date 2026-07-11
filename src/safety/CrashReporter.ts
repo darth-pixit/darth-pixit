@@ -208,7 +208,8 @@ export class CrashReporter {
     // Feature 4: impact speed non-trivial.
     if ((impactSpeed ?? 0) >= this.cfg.crashMinSpeedKmH) features++;
     // Feature 5: confirmed stop (speed at +10s < 5 km/h).
-    const confirmedStop = (speedAt10s ?? 0) < 5;
+    // null means no data — don't treat unknown as stopped.
+    const confirmedStop = speedAt10s !== null && speedAt10s < 5;
     if (confirmedStop) features++;
 
     const confirmed = features >= 3;
