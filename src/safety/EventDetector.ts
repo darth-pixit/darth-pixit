@@ -240,11 +240,19 @@ export class EventDetector {
    * end with an unfinished event still "open" in memory.
    */
   flush(t: number): void {
-    if (this.openAccel) { this.closeEvent(this.openAccel, t); this.openAccel = null; }
-    if (this.openBrake) { this.closeEvent(this.openBrake, t); this.openBrake = null; }
-    if (this.openCorner) { this.closeEvent(this.openCorner, t); this.openCorner = null; }
-    if (this.openOverspeed) { this.closeEvent(this.openOverspeed, t); this.openOverspeed = null; }
-    if (this.openDistracted) { this.closeEvent(this.openDistracted, t); this.openDistracted = null; }
+    const minMs = this.cfg.minEventDurationS * 1000;
+    const minOverspeedMs = this.cfg.minOverspeedDurationS * 1000;
+    const minDistractedMs = this.cfg.distractedMinDurationS * 1000;
+
+    const closeIfMet = (ev: OpenEvent, minDuration: number) => {
+      if ((ev.lastOverT - ev.startedAt) >= minDuration) this.closeEvent(ev, ev.lastOverT);
+    };
+
+    if (this.openAccel)   { closeIfMet(this.openAccel, minMs);          this.openAccel = null; }
+    if (this.openBrake)   { closeIfMet(this.openBrake, minMs);          this.openBrake = null; }
+    if (this.openCorner)  { closeIfMet(this.openCorner, minMs);         this.openCorner = null; }
+    if (this.openOverspeed)  { closeIfMet(this.openOverspeed, minOverspeedMs); this.openOverspeed = null; }
+    if (this.openDistracted) { closeIfMet(this.openDistracted, minDistractedMs); this.openDistracted = null; }
   }
 
   reset(): void {

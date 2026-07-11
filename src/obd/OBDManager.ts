@@ -497,9 +497,10 @@ export class OBDManager {
     // delay is bounded (~10 s worst-case on a vehicle with all PIDs unsupported).
     await this.probeExtendedPIDs();
 
-    // stop() may have been called while probeExtendedPIDs() was timing out.
-    // If so, bail — don't override the idle state or start a ghost poll loop.
-    if (!this.device) return;
+    // stop() may have been called while probeExtendedPIDs() was running.
+    // Check `active` (not just `device`) because stop() sets active=false before
+    // cancelConnection() resolves, so device may still be non-null here.
+    if (!this.device || !this.active) return;
 
     this.reconnectAttempt = 0;
     this.polling = true;
