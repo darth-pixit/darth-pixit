@@ -708,6 +708,11 @@ export class OBDManager {
           this.scheduleReconnect();
           return;
         }
+        // After a PID timeout the ELM327 still sends a late '>' prompt (typically
+        // within 100–300 ms of the actual response). Yield here so that notification
+        // arrives while responseResolve is null and is silently discarded, preventing
+        // it from consuming the next command's resolver and contaminating its data.
+        if (this.polling) await sleep(150);
       }
 
       this.tickCount++;
