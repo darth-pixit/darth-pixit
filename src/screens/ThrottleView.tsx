@@ -33,6 +33,9 @@ const CORNER = 14;
 
 const ECO_LIMIT = 0.40;
 const MOD_LIMIT = 0.70;
+// Values above this are instrument noise (near-zero fuel rate from coasting /
+// decel cut-off) rather than real economy. Cap display at this ceiling.
+const KMPL_MAX = 40;
 
 // Reversed-orientation gradient anchors (t=0 is left edge, t=1 is right edge).
 // Left = push (red), middle = moderate (amber), right = eco (green).
@@ -307,10 +310,11 @@ export function ThrottleView() {
     if (isDemoMode) {
       const fr = 0.8 + demoThrottle * 9;
       const sp = 20 + demoThrottle * 60;
-      return fr > 0.1 && sp > 0.5 ? sp / fr : null;
+      if (fr <= 0.1 || sp <= 0.5) return null;
+      return Math.min(sp / fr, KMPL_MAX);
     }
     if (fuelRateLPerH != null && speedKmH != null && fuelRateLPerH > 0.1 && speedKmH > 0.5) {
-      return speedKmH / fuelRateLPerH;
+      return Math.min(speedKmH / fuelRateLPerH, KMPL_MAX);
     }
     return null;
   }, [hasLiveData, isDemoMode, demoThrottle, fuelRateLPerH, speedKmH]);
@@ -359,7 +363,8 @@ export function ThrottleView() {
         tripFuelRef.current += fr * dt;
         tripDistRef.current += sp * dt;
         if (tripFuelRef.current > 0.005) {
-          setTripAvgKmL(tripDistRef.current / tripFuelRef.current);
+          const avg = tripDistRef.current / tripFuelRef.current;
+          setTripAvgKmL(Math.min(avg, KMPL_MAX));
         }
         const bi = binIndex(t);
         binFuelRef.current[bi] += fr * dt;
@@ -650,7 +655,11 @@ export function ThrottleView() {
             onPress={() => {
               Alert.alert('Sign out', 'Are you sure you want to sign out?', [
                 { text: 'Cancel', style: 'cancel' },
-                { text: 'Sign out', style: 'destructive', onPress: signOut },
+                {
+                  text: 'Sign out',
+                  style: 'destructive',
+                  onPress: () => { stop(); signOut(); },
+                },
               ]);
             }}
           >

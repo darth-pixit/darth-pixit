@@ -836,6 +836,12 @@ export class OBDManager {
 
   private scheduleReconnect() {
     if (!this.active) return;
+    // Don't auto-reconnect from a terminal error state — the user must tap Retry.
+    if (this.data.state === 'error') return;
+    // A timer is already queued; don't stack a second one (e.g. poll-loop BLE
+    // error and onDisconnected firing for the same drop would otherwise spawn
+    // two parallel connect() calls).
+    if (this.reconnectTimer !== null) return;
     this.polling = false;
     this.reconnectAttempt++;
     if (this.reconnectAttempt > 8) {
