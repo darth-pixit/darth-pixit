@@ -72,7 +72,7 @@ export class TripDetector {
         if (spd < MOTION_SPEED) {
           this.phase = 'idle';
         } else if (now - this.phaseAt >= MOTION_HOLD_MS) {
-          this.tripStart = this.phaseAt;
+          this.tripStart = now;
           this.samples = [];
           this.phase = 'running';
           this.onActive?.(true, this.tripStart);

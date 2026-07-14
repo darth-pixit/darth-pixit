@@ -213,6 +213,7 @@ export class OBDManager {
   private reconnectAttempt = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private notifySubscription: { remove: () => void } | null = null;
+  private disconnectSubscription: { remove: () => void } | null = null;
   private cachedDeviceId: string | null = null;
   private vehicle: VehicleCfg | null = null;
   private onUpdate: ((data: OBDData) => void) | null = null;
@@ -226,7 +227,7 @@ export class OBDManager {
     this.logBuf.push(line);
     if (this.logBuf.length > 80) this.logBuf.splice(0, this.logBuf.length - 80);
     this.data = { ...this.data, debugLog: [...this.logBuf] };
-    this.onUpdate?.(this.data);
+    if (this.active) this.onUpdate?.(this.data);
   }
 
   setUpdateHandler(fn: (data: OBDData) => void) {
@@ -257,6 +258,9 @@ export class OBDManager {
 
     this.notifySubscription?.remove();
     this.notifySubscription = null;
+
+    this.disconnectSubscription?.remove();
+    this.disconnectSubscription = null;
 
     try {
       await this.device?.cancelConnection();
@@ -455,7 +459,8 @@ export class OBDManager {
       }
     );
 
-    this.device.onDisconnected((err) => {
+    this.disconnectSubscription?.remove();
+    this.disconnectSubscription = this.device.onDisconnected((err) => {
       this.log(`disconnected: ${err?.message ?? 'ok'}`);
       // Guard on `active`, not `polling`: if the adapter drops during the
       // init/probe phase (before pollLoop starts), `polling` is still false
@@ -726,6 +731,7 @@ export class OBDManager {
   }
 
   private applyPID(pid: string, raw: string) {
+    if (isEcuUnreachable(raw)) return;
     const bytes = parseHexResponse(raw);
     if (!bytes) return;
     const [A, B] = bytes;
@@ -899,7 +905,11 @@ function parseHexResponse(raw: string, headerLen = 2): number[] | null {
     const m = parts[0].match(/.{2}/g);
     if (m) parts = m;
   }
-  if (parts.length <= headerLen) return null;
+  // Reject anything whose first token isn't the expected positive-response echo:
+  // 0x41 for Mode 01, 0x62 for Mode 22. Error strings that survive hex-stripping
+  // (e.g. "NO DATA FROM VEHICLE" → ["DA","A","F","ECE"]) are caught here.
+  const expectedEcho = headerLen === 3 ? 0x62 : 0x41;
+  if (parts.length <= headerLen || parseInt(parts[0], 16) !== expectedEcho) return null;
   try {
     return parts.slice(headerLen).map((h) => parseInt(h, 16));
   } catch {
