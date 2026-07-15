@@ -206,6 +206,7 @@ export class OBDManager {
   private writeWithResponse = true;
   private rxBuffer = '';
   private responseResolve: ((s: string) => void) | null = null;
+  private sendGeneration = 0;
   private active = false;
   private polling = false;
   private lowPidIndex = 0;
@@ -630,6 +631,11 @@ export class OBDManager {
     const bytes = Buffer.from(cmd + '\r').toString('base64');
     this.log(`> ${cmd}`);
 
+    // Each send() call gets a unique generation token. The notify callback checks
+    // the token before resolving so that a late response from a previous timed-out
+    // command doesn't corrupt the result of the current command.
+    const myGen = ++this.sendGeneration;
+
     // Register the resolver BEFORE writing so a fast response is never dropped.
     let outerResolve!: (s: string) => void;
     let outerReject!: (e: Error) => void;
@@ -643,6 +649,7 @@ export class OBDManager {
       outerReject(new Error('timeout'));
     }, timeoutMs);
     this.responseResolve = (resp) => {
+      if (this.sendGeneration !== myGen) return; // stale response from prior command
       clearTimeout(t);
       this.log(`< ${resp.replace(/\s+/g, ' ').slice(0, 140)}`);
       outerResolve(resp);
@@ -836,6 +843,9 @@ export class OBDManager {
 
   private scheduleReconnect() {
     if (!this.active) return;
+    // Guard: onDisconnected and a BLE error in pollLoop can both call this within
+    // the same tick. A second timer would spawn a second connect() race.
+    if (this.reconnectTimer !== null) return;
     this.polling = false;
     this.reconnectAttempt++;
     if (this.reconnectAttempt > 8) {
@@ -900,11 +910,12 @@ function parseHexResponse(raw: string, headerLen = 2): number[] | null {
     if (m) parts = m;
   }
   if (parts.length <= headerLen) return null;
-  try {
-    return parts.slice(headerLen).map((h) => parseInt(h, 16));
-  } catch {
-    return null;
-  }
+  // parseInt never throws — it returns NaN for bad input. Check explicitly
+  // so garbage hex (e.g. from a partial BLE frame) doesn't propagate into
+  // sensor math as NaN.
+  const result = parts.slice(headerLen).map((h) => parseInt(h, 16));
+  if (result.some(isNaN)) return null;
+  return result;
 }
 
 function sleep(ms: number) {
