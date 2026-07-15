@@ -21,7 +21,15 @@ export const useTripStore = create<TripState>((set, get) => ({
   loadTrips: async () => {
     try {
       const raw = await AsyncStorage.getItem(STORAGE_KEY);
-      if (raw) set({ trips: JSON.parse(raw) });
+      if (!raw) return;
+      const persisted: Trip[] = JSON.parse(raw);
+      // Merge persisted trips with any already in the store so a trip that ended
+      // while this async read was in-flight isn't clobbered. Deduplicate by id
+      // and keep the order from persisted (newest-first, consistent with saves).
+      const current = get().trips;
+      const currentIds = new Set(current.map((t: Trip) => t.id));
+      const merged = [...current, ...persisted.filter((t) => !currentIds.has(t.id))];
+      set({ trips: merged });
     } catch {}
   },
 }));

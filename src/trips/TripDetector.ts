@@ -108,7 +108,7 @@ export class TripDetector {
     if (s.length < 5) return null;
 
     const endTime = s[s.length - 1].ts;
-    let maxSpeed = 0, totalSpeed = 0, distKm = 0, fuelL = 0;
+    let maxSpeed = 0, movingSpeedSum = 0, movingCount = 0, distKm = 0, fuelL = 0;
     let ecoTicks = 0, modTicks = 0, pushTicks = 0;
 
     for (let i = 0; i < s.length; i++) {
@@ -116,7 +116,12 @@ export class TripDetector {
       const { speed, fuelRateLPerH, engineLoadPct } = s[i];
 
       maxSpeed = Math.max(maxSpeed, speed);
-      totalSpeed += speed;
+      // Only include moving samples in the average so the 90-second stationary
+      // drain window doesn't artificially deflate the displayed average speed.
+      if (speed > STOP_SPEED) {
+        movingSpeedSum += speed;
+        movingCount++;
+      }
       distKm += speed * (dtSec / 3600);
 
       if (fuelRateLPerH !== null) fuelL += fuelRateLPerH * (dtSec / 3600);
@@ -128,18 +133,24 @@ export class TripDetector {
     }
 
     const total = ecoTicks + modTicks + pushTicks;
+    // Compute rounded zone percentages. Three independent Math.round() calls can
+    // sum to 99 or 101, which breaks the proportional bar chart. Pin the last
+    // bucket so the three values always add up to exactly 100.
+    const ecoPct  = total ? Math.round((ecoTicks  / total) * 100) : 0;
+    const modPct  = total ? Math.round((modTicks  / total) * 100) : 0;
+    const pushPct = total ? 100 - ecoPct - modPct : 0;
     return {
-      id: String(this.tripStart),
+      id: `${this.tripStart}_${Math.random().toString(36).slice(2, 7)}`,
       startTime: this.tripStart,
       endTime,
       durationSec: (endTime - this.tripStart) / 1000,
       maxSpeedKmH: Math.round(maxSpeed),
-      avgSpeedKmH: Math.round(totalSpeed / s.length),
+      avgSpeedKmH: movingCount > 0 ? Math.round(movingSpeedSum / movingCount) : 0,
       distanceKm: Math.round(distKm * 10) / 10,
       totalFuelL: Math.round(fuelL * 100) / 100,
-      ecoTimePct: total ? Math.round((ecoTicks / total) * 100) : 0,
-      modTimePct: total ? Math.round((modTicks / total) * 100) : 0,
-      pushTimePct: total ? Math.round((pushTicks / total) * 100) : 0,
+      ecoTimePct: ecoPct,
+      modTimePct: modPct,
+      pushTimePct: pushPct,
     };
   }
 }
