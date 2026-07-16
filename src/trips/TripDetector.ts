@@ -128,13 +128,14 @@ export class TripDetector {
     }
 
     const total = ecoTicks + modTicks + pushTicks;
+    const durationSec = (endTime - this.tripStart) / 1000;
     return {
       id: String(this.tripStart),
       startTime: this.tripStart,
       endTime,
-      durationSec: (endTime - this.tripStart) / 1000,
+      durationSec,
       maxSpeedKmH: Math.round(maxSpeed),
-      avgSpeedKmH: Math.round(totalSpeed / s.length),
+      avgSpeedKmH: durationSec > 0 ? Math.round(distKm / (durationSec / 3600)) : 0,
       distanceKm: Math.round(distKm * 10) / 10,
       totalFuelL: Math.round(fuelL * 100) / 100,
       ecoTimePct: total ? Math.round((ecoTicks / total) * 100) : 0,
