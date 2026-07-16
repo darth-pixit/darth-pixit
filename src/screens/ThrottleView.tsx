@@ -398,7 +398,10 @@ export function ThrottleView() {
   useEffect(() => { throttleRef.current = throttle; }, [throttle]);
   useEffect(() => {
     const id = setInterval(() => {
-      setSmoothedThrottle((prev) => prev * 0.65 + throttleRef.current * 0.35);
+      setSmoothedThrottle((prev) => {
+        const next = prev * 0.65 + throttleRef.current * 0.35;
+        return Math.abs(next - prev) < 0.0001 ? prev : next;
+      });
     }, 60);
     return () => clearInterval(id);
   }, []);
@@ -580,13 +583,13 @@ export function ThrottleView() {
 
         {/* Live stats row */}
         <View style={styles.statsRow}>
-          {rpm != null ? (
+          {rpm != null && state === 'ready' ? (
             <View style={styles.statBlock}>
               <Text style={styles.statVal}>{Math.round(rpm).toLocaleString()}</Text>
               <Text style={styles.statLbl}>RPM</Text>
             </View>
           ) : null}
-          {speedKmH != null ? (
+          {speedKmH != null && state === 'ready' ? (
             <View style={styles.statBlock}>
               <Text style={styles.statVal}>{Math.round(speedKmH)}</Text>
               <Text style={styles.statLbl}>km/h</Text>
